@@ -5,6 +5,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.packs.PackSelectionScreen;
+import net.minecraft.client.gui.screens.packs.PackSelectionModel;
+import net.minecraft.network.chat.TranslatableComponent;
+import java.lang.reflect.Constructor;
+import java.util.function.*;
 import net.minecraft.client.gui.screens.packs.TransferableSelectionList;
 import net.minecraft.network.chat.TextComponent;
 import net.minecraft.resources.ResourceLocation;
@@ -51,7 +55,7 @@ public final class PackClientSmoke116 {
                     require(input.read()=='t',"enabled resource readable");
                 }
             }
-            Screen screen=new PackSelectionScreen(client.screen,client.getResourcePackRepository(),r->{},game.resolve("resourcepacks").toFile(),new TextComponent("WML smoke"));
+            Screen screen=createPackScreen(client,game.resolve("resourcepacks").toFile());
             client.setScreen(screen);
             TransferableSelectionList.PackEntry row=null;
             for(Field field:PackSelectionScreen.class.getDeclaredFields()){
@@ -84,6 +88,29 @@ public final class PackClientSmoke116 {
             failure.printStackTrace();System.err.println("WML_PACK_CLIENT_SMOKE_FAIL");System.err.flush();
             client.stop();
         }
+    }
+    // 1.16/1.16.1 used a model factory; 1.16.2+ accepts the repository.
+    private static Screen createPackScreen(Minecraft client, File directory)throws Exception{
+        Object repository=client.getResourcePackRepository();
+        for(Constructor<?> ctor:PackSelectionScreen.class.getConstructors()){
+            Class<?>[] types=ctor.getParameterTypes();
+            if(types.length==5&&types[1].isInstance(repository))
+                return (Screen)ctor.newInstance(client.screen,repository,(Consumer<Object>)r->{},directory,new TextComponent("WML smoke"));
+            if(types.length==4&&Function.class.isAssignableFrom(types[2])){
+                Function<Runnable,Object> factory=update->{
+                    try{
+                        for(Constructor<?> model:PackSelectionModel.class.getConstructors()){
+                            Class<?>[] p=model.getParameterTypes();
+                            if(p.length==4&&p[2].isInstance(repository))
+                                return model.newInstance(update,(BiConsumer<Object,Object>)(pack,textures)->{},repository,(Consumer<Object>)r->{});
+                        }
+                        throw new IllegalStateException("No early pack model constructor");
+                    }catch(ReflectiveOperationException e){throw new IllegalStateException(e);}
+                };
+                return (Screen)ctor.newInstance(client.screen,new TranslatableComponent("options.resourcepack"),factory,directory);
+            }
+        }
+        throw new IllegalStateException("No supported pack screen constructor");
     }
     private static void require(boolean value,String name){if(!value)throw new AssertionError(name);}
 }

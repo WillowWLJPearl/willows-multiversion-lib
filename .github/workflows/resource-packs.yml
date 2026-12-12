@@ -6,6 +6,8 @@ on:
       - 'src/main/java/dev/willow/multiversionlib/resourcepack/**'
       - 'tests/resourcepack/**'
       - '.github/workflows/resource-packs.yml'
+      - 'mod.gradle'
+      - 'wml/targets.json'
   workflow_dispatch:
     inputs:
       full_matrix:
@@ -34,7 +36,7 @@ jobs:
               for loader in ('fabric','forge','quilt','neoforge'):
                   if loader not in target: continue
                   smoke=mc.startswith(('1.16','1.17','1.18'))
-                  if os.environ.get('FULL')!='true' and not (smoke and mc in ('1.16','1.16.5')): continue
+                  if os.environ.get('FULL')!='true' and not (smoke and (mc in ('1.16','1.16.5') or (loader=='forge' and mc.startswith('1.16.')))): continue
                   rows.append(dict(mc=mc,loader=loader,java=target['java'],smoke=smoke))
           print('matrix='+json.dumps({'include':rows},separators=(',',':')))
           PY
@@ -53,6 +55,7 @@ jobs:
           distribution: temurin
           java-version: |
             8
+            16
             17
             21
             25
