@@ -1,3 +1,16 @@
+// ForgeGradle 7 Mavenizer omits OS-conditional libraries from its java-api
+// variant (MinecraftMavenizer issue #30). The shared OpenGL renderer needs
+// these bindings to compile; Minecraft still supplies its own runtime/natives.
+// Use the LWJGL 3 API baseline only for affected-era Forge targets.
+if (loader == 'forge' && wmlOptions.compare(mc, '1.13') >= 0 &&
+        wmlOptions.compare(mc, '1.19') < 0) {
+    def mac = System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('mac')
+    def lwjgl = mac || wmlOptions.compare(mc, '1.14') < 0 ? '3.2.1' : '3.2.2'
+    dependencies {
+        compileOnly "org.lwjgl:lwjgl-opengl:${lwjgl}"
+    }
+}
+
 // Forge 1.7.10 discovers the optional Tessellator compatibility transformer via the JAR manifest.
 if (wmlOptions.features.contains('legacy_tessellator_17')) {
     tasks.named('jar') {
