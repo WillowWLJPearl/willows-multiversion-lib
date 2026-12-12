@@ -26,15 +26,25 @@ import java.nio.ByteBuffer;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.function.Supplier;
 import java.util.function.BiConsumer;
 
 /** Uses Minecraft's active RenderPearl device, including on Vulkan. */
 public final class NativeBackend implements Backend {
     private final GpuDevice device;
+    private final Supplier<RenderTarget> scene;
 
     public NativeBackend() {
+        this(() -> {
+            Minecraft minecraft = Minecraft.getInstance();
+            return minecraft == null ? null : minecraft.gameRenderer.mainRenderTarget();
+        });
+    }
+
+    NativeBackend(Supplier<RenderTarget> scene) {
         RenderSystem.assertOnRenderThread();
         device = RenderSystem.getDevice();
+        this.scene = scene;
     }
 
     @Override public String name() { return device.getDeviceInfo().backendName(); }
@@ -53,7 +63,8 @@ public final class NativeBackend implements Backend {
     }
 
     @Override public Handle image(int width, int height, ByteBuffer pixels, boolean target, boolean depth) {
-        int usage = GpuTexture.USAGE_TEXTURE_BINDING | (target ? GpuTexture.USAGE_RENDER_ATTACHMENT : GpuTexture.USAGE_COPY_DST);
+        int usage = GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_COPY_DST;
+        if (target) usage |= GpuTexture.USAGE_RENDER_ATTACHMENT;
         GpuTexture colorTexture = device.createTexture("WML color", usage, GpuFormat.RGBA8_UNORM, width, height, 1, 1);
         GpuTextureView color = null;
         GpuTexture depthTexture = null;
@@ -80,11 +91,52 @@ public final class NativeBackend implements Backend {
         }
     }
 
+    @Override public boolean supportsSceneColorCapture() { return true; }
+
+    @Override public boolean captureSceneColor(Renderer.Image target) {
+        RenderTarget main = scene.get();
+        return main != null && copyScene(main.getColorTexture(), target);
+    }
+
+    @Override public boolean supportsSceneDepthCapture() { return true; }
+
+    @Override public Handle depthSnapshot(int width, int height) {
+        GpuTexture texture = device.createTexture("WML scene depth",
+                GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+                GpuFormat.D32_FLOAT, width, height, 1, 1);
+        try {
+            return new Image(device.createTextureView(texture), null);
+        } catch (RuntimeException | Error failure) {
+            texture.close();
+            throw failure;
+        }
+    }
+
+    @Override public boolean captureSceneDepth(Renderer.Image target) {
+        RenderTarget main = scene.get();
+        return main != null && copyScene(main.getDepthTexture(), target);
+    }
+
+    private boolean copyScene(GpuTexture source, Renderer.Image target) {
+        GpuTexture destination = ((Image) target.handle).color().texture();
+        if (source == null || source == destination || source.isClosed()
+                || source.getFormat() != destination.getFormat()
+                || (source.usage() & GpuTexture.USAGE_COPY_SRC) == 0
+                || source.getWidth(0) != target.width || source.getHeight(0) != target.height) {
+            return false;
+        }
+        CommandEncoder encoder = device.createCommandEncoder();
+        encoder.copyTextureToTexture(source, destination, 0, 0, 0, 0, 0, target.width, target.height);
+        encoder.submit();
+        return true;
+    }
+
     @Override public void pass(Renderer.Image target, Renderer.Clear clear, BiConsumer<Boolean, Draw> commands) {
         GpuTextureView color;
         GpuTextureView depth;
         if (target == null) {
-            RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+            RenderTarget main = scene.get();
+            if (main == null) throw new IllegalStateException("Minecraft's main render target is unavailable");
             color = main.getColorTextureView();
             depth = main.getDepthTextureView();
         } else {

@@ -75,7 +75,7 @@ public final class LegacyPackHooks {
                     }
                     if(args!=null&&args.length==1&&args[0] instanceof ResourceLocation){
                         ResourceLocation id=(ResourceLocation)args[0];
-                        String path="assets/"+id.getResourceDomain()+"/"+id.getResourcePath();
+                        String path="assets/"+id.toString().replace(':','/');
                         if(method.getReturnType()==boolean.class&&!config.allows(path))return false;
                         if(method.getReturnType()==InputStream.class){
                             if(!config.allows(path))throw new FileNotFoundException(path);
@@ -99,8 +99,8 @@ public final class LegacyPackHooks {
         return null;
     }
     @SubscribeEvent public void initGui(GuiScreenEvent.InitGuiEvent.Post event){
-        if(!(event.gui instanceof GuiScreenResourcePacks))return;
-        GuiScreenResourcePacks screen=(GuiScreenResourcePacks)event.gui;
+        if(!(event.getGui() instanceof GuiScreenResourcePacks))return;
+        GuiScreenResourcePacks screen=(GuiScreenResourcePacks)event.getGui();
         decorate(screen,screen.getAvailableResourcePacks());
         decorate(screen,screen.getSelectedResourcePacks());
     }
