@@ -51,7 +51,7 @@ public final class ModernPackScreen extends Screen{
         if(button!=0)return false;int l=left(),w=panelWidth(),half=(w-4)/2;
         if(inside(x,y,l,height-30,half)){
             try{
-                config.save(draft);
+                NativePackConfiguration.saveLatest(id,config,draft);
                 MinecraftClient client=MinecraftClient.getInstance();client.openScreen(parent);
                 client.reloadResources();
             }catch(java.io.IOException e){error="Could not save settings";}
