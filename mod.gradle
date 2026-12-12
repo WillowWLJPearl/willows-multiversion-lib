@@ -1,0 +1,21 @@
+// Forge 1.7.10 discovers the optional Tessellator compatibility transformer via the JAR manifest.
+if (wmlOptions.features.contains('legacy_tessellator_17')) {
+    tasks.named('jar') {
+        manifest.attributes(
+            FMLCorePlugin: 'dev.willow.multiversionlib.render.LegacyRenderPlugin',
+            FMLCorePluginContainsFMLMod: 'true'
+        )
+    }
+    tasks.withType(JavaExec).configureEach {
+        if (name == 'runClient') {
+            doFirst {
+                if (Boolean.getBoolean('wml.legacyTessellator')) {
+                    systemProperty 'wml.legacyTessellator', 'true'
+                    def plugins = systemProperties['fml.coreMods.load']
+                    def bridge = 'dev.willow.multiversionlib.render.LegacyRenderPlugin'
+                    systemProperty 'fml.coreMods.load', plugins ? "${plugins},${bridge}" : bridge
+                }
+            }
+        }
+    }
+}
