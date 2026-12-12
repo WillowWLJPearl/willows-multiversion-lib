@@ -28,11 +28,27 @@ public final class NativePackConfiguration {
             this.assets=Collections.unmodifiableMap(new LinkedHashMap<>(assets));
         }
     }
-    public static void register(String packId,byte[] metadata,Map<String,byte[]> assets){
+    public static synchronized void register(String packId,byte[] metadata,Map<String,byte[]> assets){
         String id=key(packId);
-        EXTENSIONS.put(id,new Extension(metadata,assets));
-        CONFIGS.remove(id);
-        DISCOVERED.remove(id);
+        Extension previous=EXTENSIONS.put(id,new Extension(metadata,assets));
+        if(previous==null||!Arrays.equals(previous.metadata,metadata)){
+            CONFIGS.remove(id);
+            DISCOVERED.remove(id);
+        }
+    }
+    /** Save edits made before a native pack's schema was refreshed. */
+    public static synchronized void saveLatest(String id,PackConfiguration opened,Map<String,Boolean> draft)throws IOException{
+        PackConfiguration current=existing(id);
+        if(current==null||current==opened){opened.save(draft);return;}
+        Map<String,Boolean> merged=current.snapshot();
+        for(Map.Entry<String,Boolean> entry:draft.entrySet())
+            if(merged.containsKey(entry.getKey()))merged.put(entry.getKey(),entry.getValue());
+        current.save(merged);
+    }
+    public static boolean isSelected(String id,Collection<String> selected){
+        String normalized=key(id);
+        for(String candidate:selected)if(normalized.equals(key(candidate)))return true;
+        return false;
     }
     public static Extension extension(String packId){return EXTENSIONS.get(key(packId));}
     public static PackConfiguration existing(String id){return CONFIGS.get(key(id));}

@@ -54,6 +54,16 @@ public final class PackConfigurationTest {
             PackConfiguration nativePack=NativePackConfiguration.discover("programmer_art",root);
             check(nativePack!=null,"native metadata discovered without game hooks");
             check(nativePack==NativePackConfiguration.discover("minecraft:programmer_art",root),"native aliases share settings");
+            NativePackConfiguration.register("programmer_art",metadata.getBytes(StandardCharsets.UTF_8),Collections.singletonMap("assets/wml/extra",new byte[]{1}));
+            check(nativePack==NativePackConfiguration.discover("builtin/programmer_art",root),"asset refresh keeps current config");
+            String expanded=metadata.replace("{\"id\":\"items\"","{\"id\":\"extra\",\"resources\":[\"assets/wml/*\"]},{\"id\":\"items\"");
+            NativePackConfiguration.register("programmer_art",expanded.getBytes(StandardCharsets.UTF_8),Collections.emptyMap());
+            PackConfiguration updated=NativePackConfiguration.discover("programmer_art",root);
+            check(updated!=nativePack&&updated.snapshot().containsKey("extra"),"schema update replaces cache");
+            Map<String,Boolean> openDraft=nativePack.snapshot();openDraft.put("items",false);
+            NativePackConfiguration.saveLatest("builtin/programmer_art",nativePack,openDraft);
+            check(!updated.snapshot().get("items")&&updated.snapshot().get("extra"),"open GUI saves into current schema");
+            check(NativePackConfiguration.isSelected("builtin/programmer_art",Collections.singleton("minecraft:programmer_art")),"native reload uses canonical ID");
             System.out.println("PASS: parent/child gating, JSON keys, animation metadata, persistence, folder/ZIP/native discovery and ordinary packs");
         }finally{
             try(java.util.stream.Stream<Path> paths=Files.walk(root)){
