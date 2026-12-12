@@ -105,14 +105,14 @@ spec.dependencies.each { d ->
             def output = new File(repoDir, "artifacts/$commit")
             def marker = new File(output, 'complete')
             def build = new File(checkout, "build/$loader/$mc/wml-export")
-            if (!marker.isFile() || refresh) {
+            if (!marker.isFile() || refresh || !new File(output,'named').isDirectory() || !new File(output,'production').isDirectory()) {
                 marker.delete()
                 def javaExe = new File(System.getProperty('java.home'), 'bin/java' +
                     (System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('windows') ? '.exe' : ''))
                 def args = [javaExe.absolutePath,'-classpath',wrapper.absolutePath,'org.gradle.wrapper.GradleWrapperMain',
                             '--no-daemon','--no-configuration-cache','--console=plain',
                             '-g',gradle.gradleUserHomeDir.absolutePath,"-Pmc=$mc","-Ploader=$loader",
-                            'wmlExportDependency']
+                            'clean','wmlExportDependency']
                 if (offline) args << '--offline'
                 if (refresh) args << '--refresh-dependencies'
                 println "WML: building $repo @ " + commit.take(12) + " for $loader $mc"
