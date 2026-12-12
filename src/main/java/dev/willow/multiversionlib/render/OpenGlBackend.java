@@ -196,6 +196,53 @@ final class OpenGlBackend implements Backend {
         }
     }
 
+    @Override public boolean supportsSceneDepthCapture() { return true; }
+
+    @Override public Handle depthSnapshot(int width, int height) {
+        int limit = glGetInteger(GL_MAX_TEXTURE_SIZE);
+        if (width > limit || height > limit) throw new IllegalArgumentException("Depth snapshot exceeds GL_MAX_TEXTURE_SIZE");
+        int previousTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
+        int previousUnpack = glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);
+        int texture = glGenTextures();
+        try {
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+            filter(GL_NEAREST);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, width, height, 0, GL_DEPTH_COMPONENT,
+                    GL_UNSIGNED_INT, (ByteBuffer) null);
+            return new Image(texture, 0, 0);
+        } catch (RuntimeException | Error failure) {
+            glDeleteTextures(texture);
+            throw failure;
+        } finally {
+            glBindTexture(GL_TEXTURE_2D, previousTexture);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, previousUnpack);
+        }
+    }
+
+    @Override public boolean captureSceneDepth(Renderer.Image target) {
+        IntBuffer viewport = Renderer.allocate(64).asIntBuffer();
+        LwjglCalls.invoke(LwjglCalls.INTEGER, GL_VIEWPORT, viewport);
+        if (viewport.get(2) != target.width || viewport.get(3) != target.height ||
+                glGetInteger(GL_DEPTH_BITS) == 0 || glGetInteger(GL_SAMPLES) > 1) return false;
+        int previousRead = glGetInteger(GL_READ_FRAMEBUFFER_BINDING);
+        int source = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
+        int previousTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
+        try {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
+            if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return false;
+            glBindTexture(GL_TEXTURE_2D, ((Image) target.handle).color);
+            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, viewport.get(0), viewport.get(1), target.width, target.height);
+            return true;
+        } finally {
+            glBindTexture(GL_TEXTURE_2D, previousTexture);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, previousRead);
+        }
+    }
+
     @Override public boolean supportsSceneColorCapture() { return true; }
 
     @Override public boolean captureSceneColor(Renderer.Image target) {

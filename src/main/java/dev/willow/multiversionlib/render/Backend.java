@@ -22,6 +22,10 @@ interface Backend {
     default boolean supportsSceneColorCapture() { return false; }
     default boolean captureSceneColor(Renderer.Image target) { return false; }
 
+    default boolean supportsSceneDepthCapture() { return false; }
+    default Handle depthSnapshot(int width, int height) { throw new UnsupportedOperationException("Scene depth capture unavailable"); }
+    default boolean captureSceneDepth(Renderer.Image target) { return false; }
+
     static Backend open() {
         try {
             Class<?> adapter = Class.forName("dev.willow.multiversionlib.render.NativeBackend");

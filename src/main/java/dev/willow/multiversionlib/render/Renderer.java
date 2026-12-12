@@ -297,6 +297,27 @@ public final class Renderer {
         return backend.captureSceneColor(target);
     }
 
+    /** GPU-only depth snapshots; currently ordinary OpenGL window depth (near=0, far=1). */
+    public boolean supportsSceneDepthCapture() {
+        checkIdle();
+        return backend.supportsSceneDepthCapture();
+    }
+
+    /** Create an independent, sampleable depth texture (not a render attachment). */
+    public Image createDepthSnapshot(int width, int height) {
+        checkIdle();
+        validateSize(width, height);
+        return new Image(this, backend.depthSnapshot(width, height), width, height, false, true);
+    }
+
+    /** Capture the active viewport's depth between passes. No CPU readback. */
+    public boolean captureSceneDepth(Image snapshot) {
+        checkIdle();
+        Objects.requireNonNull(snapshot).verify(this);
+        if (snapshot.target || !snapshot.depth) throw new IllegalArgumentException("Expected a depth snapshot");
+        return backend.captureSceneDepth(snapshot);
+    }
+
     /** Draw into an off-screen target. Pass null to draw to the game's framebuffer. */
     public void renderPass(Image target, Clear clear, Consumer<Pass> commands) {
         checkIdle();
