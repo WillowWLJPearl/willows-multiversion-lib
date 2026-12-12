@@ -40,3 +40,7 @@ Project initialization only. No replacement renderer, Veil-like extension, or cr
 License: GPL-3.0 (see LICENSE).
 
 Run `wmlExportDependency` to export the matching named and production JARs. Downstream builds invoke it automatically.
+
+## Legacy display compatibility
+
+LWJGL 2 clients log the actual OpenGL vendor, renderer and version when the context is current. On Windows/NVIDIA, the library tries disabling the swap interval (VSync) at runtime. This is a compatibility workaround, not a confirmed fix for every white flicker. No video settings files or global driver profiles are modified. Set the JVM property `wml.legacyDisplay` to `off`, `vsync-on` or `vsync-off` to disable or compare alternatives; `auto` is the default. On other GPUs and on servers the automatic workaround does nothing. If the context is not ready during initialization it safely skips the change.
