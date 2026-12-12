@@ -3,7 +3,7 @@ package dev.willow.multiversionlib.resourcepack.mixin;
 import dev.willow.multiversionlib.resourcepack.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.AbstractSelectionList;
+import net.minecraft.client.gui.layouts.LayoutElement;
 import net.minecraft.client.input.MouseButtonEvent;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -14,11 +14,25 @@ import org.spongepowered.asm.mixin.injection.callback.*;
 @Mixin(targets="net.minecraft.client.gui.screens.packs.TransferableSelectionList$PackEntry")
 public abstract class ModernGearMixin{
     @Shadow public abstract String getPackId();
-    @Unique private AbstractSelectionList.Entry<?> wml$row(){return (AbstractSelectionList.Entry<?>)(Object)this;}
-    @Inject(method="extractContent",at=@At("TAIL"))
-    private void wml$gear(GuiGraphicsExtractor g,int mx,int my,boolean hovered,float partial,CallbackInfo ci){
+    @Unique private LayoutElement wml$row(){return (LayoutElement)(Object)this;}
+
+    @Group(name="wmlGear",min=1,max=1)
+    @Inject(method="extractContent(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIZF)V",at=@At("TAIL"),require=0)
+    private void wml$legacyGear(GuiGraphicsExtractor g,int mx,int my,boolean hovered,float partial,CallbackInfo ci){
+        wml$drawGear(g,mx,my,hovered);
+    }
+
+    @Group(name="wmlGear",min=1,max=1)
+    @Inject(method="extractContent(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Z)V",at=@At("TAIL"),require=0)
+    private void wml$modernGear(GuiGraphicsExtractor g,boolean hovered,CallbackInfo ci){
+        Minecraft mc=Minecraft.getInstance();
+        wml$drawGear(g,(int)mc.mouseHandler.getScaledXPos(mc.getWindow()),
+                (int)mc.mouseHandler.getScaledYPos(mc.getWindow()),hovered);
+    }
+
+    @Unique private void wml$drawGear(GuiGraphicsExtractor g,int mx,int my,boolean hovered){
         if(!hovered)return;
-        int x=wml$row().getContentX(),y=wml$row().getContentY();
+        int x=(wml$row().getX()+2),y=(wml$row().getY()+2);
         if(mx<x||mx>=x+32||my<y||my>=y+32||ModernPackHooks.config(getPackId())==null)return;
         int gx=x+19,gy=y+1,c=mx>=gx&&my<gy+13?0xFFFFFFFF:0xFFBBBBBB;
         g.fill(gx,gy,gx+13,gy+13,0xE0202020);
@@ -29,7 +43,7 @@ public abstract class ModernGearMixin{
     }
     @Inject(method="mouseClicked",at=@At("HEAD"),cancellable=true)
     private void wml$click(MouseButtonEvent event,boolean twice,CallbackInfoReturnable<Boolean> ci){
-        double x=event.x()-wml$row().getContentX(),y=event.y()-wml$row().getContentY();
+        double x=event.x()-(wml$row().getX()+2),y=event.y()-(wml$row().getY()+2);
         if(event.button()!=0||x<19||x>=32||y<1||y>=14)return;
         PackConfiguration config=ModernPackHooks.config(getPackId());if(config==null)return;
         Minecraft mc=Minecraft.getInstance();

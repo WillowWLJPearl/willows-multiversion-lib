@@ -5,6 +5,7 @@ import java.lang.reflect.*;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.*;
@@ -21,7 +22,15 @@ public final class ModernPackHooks {
         if(NONCONFIGURABLE.contains(id)&&NativePackConfiguration.extension(id)==null)return null;
         Pack pack=Minecraft.getInstance().getResourcePackRepository().getPack(id);
         if(pack==null)return null;
-        try(PackResources ignored=pack.open()){
+        try{
+            Object opened=pack.open();
+            if(opened instanceof PackResources resources) {
+                resources.close();
+            } else if(opened instanceof Stream<?> stream) {
+                try(stream) {
+                    stream.map(PackResources.class::cast).forEach(PackResources::close);
+                }
+            }
             cfg=NativePackConfiguration.existing(id);
             if(cfg==null)NONCONFIGURABLE.add(id);
             return cfg;
