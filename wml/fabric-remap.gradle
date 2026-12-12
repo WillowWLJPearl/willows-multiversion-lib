@@ -1,0 +1,12 @@
+plugins { id 'net.fabricmc.fabric-loom-remap' version '1.17.21' }
+apply from: 'wml/common.gradle'
+dependencies {
+    minecraft "com.mojang:minecraft:${mc}"
+    if (gradle.wmlTarget.yarn) {
+        // Early 1.14 Yarn v2 artifacts reverse the named and intermediary columns.
+        def suffix = mc == "1.14.3" ? ":v2" : ""
+        mappings "net.fabricmc:yarn:${mc}+build.${gradle.wmlTarget.yarn}${suffix}"
+    }
+    else mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${gradle.wmlTarget.fabric}"
+}

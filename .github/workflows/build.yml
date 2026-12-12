@@ -1,0 +1,80 @@
+name: Build Minecraft mods
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      minecraft:
+        description: Minecraft release (leave empty for representative builds)
+        type: string
+      loader:
+        description: Loader (leave empty for all available loaders)
+        type: string
+permissions:
+  contents: read
+jobs:
+  targets:
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash wml/test-sync.sh
+      - id: select
+        env:
+          MC: ${{ inputs.minecraft }}
+          LOADER: ${{ inputs.loader }}
+        run: |
+          args=(--ci)
+          if [[ -n "$MC" ]]; then args+=(--mc "$MC"); fi
+          if [[ -n "$LOADER" ]]; then args+=(--loader "$LOADER"); fi
+          matrix=$(python3 wml/matrix.py "${args[@]}")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+  build:
+    needs: targets
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        if: matrix.loader == 'forge'
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ startsWith(matrix.mc, '26.') && '25' || '21' }}
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew -Pmc=${{ matrix.mc }} -Ploader=${{ matrix.loader }} wmlInfo build
+      - name: Verify client and server task graphs
+        run: ./gradlew -Pmc=${{ matrix.mc }} -Ploader=${{ matrix.loader }} runClient runServer --dry-run
+      - name: Check packaged mod
+        run: |
+          shopt -s nullglob
+          jars=()
+          for f in build/${{ matrix.loader }}/${{ matrix.mc }}/libs/*.jar; do
+            if [[ "$f" != *-unobfuscated.jar ]]; then jars+=("$f"); fi
+          done
+          test -s "${jars[0]}"
+          jar tf "${jars[0]}" > "$RUNNER_TEMP/entries"
+          grep -Fx "${{ matrix.metadata }}" "$RUNNER_TEMP/entries"
+          unzip -p "${jars[0]}" "${{ matrix.metadata }}" > "$RUNNER_TEMP/metadata"
+          if grep -F '${mod_id}' "$RUNNER_TEMP/metadata"; then exit 1; fi
+          if [[ -f mod-config.json ]]; then
+            grep -E '^wml/mod_[^/]+/Settings[.]class$' "$RUNNER_TEMP/entries"
+            if grep -Eq '^wml/mod_[^/]+/Menu[.]class$' "$RUNNER_TEMP/entries"; then
+              grep -F '"modmenu"' "$RUNNER_TEMP/metadata"
+            fi
+          fi
+      - uses: actions/upload-artifact@v4
+        if: vars.WML_UPLOAD_JARS == 'true'
+        with:
+          retention-days: 3
+          name: mod-${{ matrix.loader }}-${{ matrix.mc }}
+          path: |
+            build/${{ matrix.loader }}/${{ matrix.mc }}/libs/*.jar
+            !**/*-unobfuscated.jar
+          if-no-files-found: error

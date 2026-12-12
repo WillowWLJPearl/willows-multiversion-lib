@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "quilt_loader": {
+    "group": "${mod_group}",
+    "id": "${mod_id}",
+    "version": "${mod_version}",
+    "metadata": {"name": "${mod_name}", "license": "GPL-3.0"},
+    "intermediate_mappings": "net.fabricmc:intermediary",
+    "entrypoints": {"main": "wml.mod_${mod_id}.QuiltEntry"},
+    "depends": [
+      {"id":"quilt_loader", "versions":">=0.30.2"},
+      {"id":"minecraft", "versions":"=${mc}"}
+    ]
+  }
+}

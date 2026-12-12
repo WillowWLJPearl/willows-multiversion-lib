@@ -1,0 +1,93 @@
+group = mod_group
+version = mod_version
+base.archivesName = "${mod_id}-${loader}-${mc}"
+layout.buildDirectory.set(file("build/${loader}/${mc}"))
+def release = gradle.wmlTarget.java as int
+java.toolchain.languageVersion = JavaLanguageVersion.of(Math.max(21, release))
+if (release < 21) {
+    tasks.withType(JavaCompile).configureEach { options.release = release }
+}
+repositories { mavenCentral() }
+
+def compareVersion = { String a, String b ->
+    def x = a.tokenize('.').collect { it.toInteger() }
+    def y = b.tokenize('.').collect { it.toInteger() }
+    for (int i=0; i<Math.max(x.size(), y.size()); i++) {
+        int diff = (x[i] ?: 0) <=> (y[i] ?: 0)
+        if (diff) return diff
+    }
+    return 0
+}
+def included = [:]
+fileTree('features') { include '*/feature.json' }.files.sort().each { manifest ->
+    def f = new groovy.json.JsonSlurper().parse(manifest)
+    if ((!f.min || compareVersion(mc, f.min) >= 0) &&
+        (!f.max || compareVersion(mc, f.max) <= 0) &&
+        (!f.loaders || loader in f.loaders)) {
+        included[manifest.parentFile.name] = f
+    }
+}
+while (included.entrySet().removeIf { e ->
+    (e.value.requires ?: []).any { !included.containsKey(it) }
+}) { }
+def roots = ['src'] + included.keySet().collect { "features/$it" }
+def earlyNeo = loader == 'neoforge' && mc == '1.20.1'
+def oldFml = loader == 'forge' && gradle.wmlTarget.forge.tokenize('.')[0].toInteger() < 25
+roots.each { root ->
+    ['main', loader].each { side ->
+        if (earlyNeo && root == 'src' && side == 'neoforge') {
+            sourceSets.main.java.srcDir('src/neoforge-1201/java')
+            sourceSets.main.resources.srcDir('src/neoforge-1201/resources')
+            return
+        }
+        sourceSets.main.java.srcDir("${root}/${side}/java")
+        sourceSets.main.resources.srcDir("${root}/${side}/resources")
+    }
+}
+ext.wmlOptions = [compare:compareVersion, features:included.keySet(), fml:oldFml, earlyNeo:earlyNeo,
+                  context:'', registration:'', factory:'']
+tasks.register('wmlInfo') {
+    def summary = "${loader} ${mc} features: ${included.keySet()}"
+    doLast { println summary }
+}
+ 
+if (file('mod-config.json').exists()) apply from: 'wml/config/generate.gradle'
+def tokens = [mod_id:mod_id, mod_name:mod_name, mod_version:mod_version, mc:mc]
+// Older template copies can still have a handwritten NeoForge initializer.
+def existingNeo = loader == 'neoforge' && !earlyNeo && file('src/neoforge/java/dev/example/NeoMod.java').exists()
+if (existingNeo && file('mod-config.json').exists()) {
+    def old = file('src/neoforge/java/dev/example/NeoMod.java').text.replaceAll(/\s+/, '')
+    if (!(old ==~ /packagedev\.example;importnet\.neoforged\.fml\.common\.Mod;@Mod\("[a-z0-9_]+"\)publicfinalclassNeoMod\{publicNeoMod\(\)\{Example\.init\(\);\}\}/)) {
+        throw new GradleException('Move custom NeoMod.java initialization into the shared initializer and remove the old NeoMod.java before enabling generated settings.')
+    }
+    sourceSets.main.java.exclude('dev/example/NeoMod.java')
+    existingNeo = false
+}
+if (!existingNeo && loader in ['forge','quilt','neoforge']) {
+    tokens.mod_group = mod_group
+    tokens.forge_major = earlyNeo ? '47' : gradle.wmlTarget.forge?.tokenize('.')?.first() ?: ''
+    if (!project.hasProperty('wml_custom_adapter')) {
+        def kind = earlyNeo ? 'forge' : (oldFml ? 'fml' : loader)
+        def adapter = file("wml/adapters/$kind")
+        def substitutions = [context:wmlOptions.context, registration:wmlOptions.registration,
+                             factory:wmlOptions.factory, mod_version:mod_version, fml:mc == '1.7.10' ? 'cpw.mods.fml' : 'net.minecraftforge.fml', mod_id:mod_id, initializer:findProperty('wml_initializer') ?: 'dev.example.Example']
+        def generate = tasks.register('generateWmlEntry', Sync) {
+            inputs.properties(substitutions)
+            from(new File(adapter, 'java')) { expand(substitutions) }
+            into(layout.buildDirectory.dir('generated/wml'))
+        }
+        sourceSets.main.java.srcDir(generate)
+        sourceSets.main.resources.srcDir(new File(adapter, 'resources'))
+    }
+}
+tasks.named('processResources') {
+    inputs.properties(tokens)
+    if (loader == 'neoforge' && mc in ['1.20.2','1.20.3','1.20.4']) {
+        filesMatching('META-INF/neoforge.mods.toml') {
+            name = 'mods.toml'
+            filter { line -> line.replace('type="required"', 'mandatory=true') }
+        }
+    }
+    filesMatching(['mcmod.info', 'quilt.mod.json', 'META-INF/mods.toml', 'fabric.mod.json', 'META-INF/neoforge.mods.toml']) { expand(tokens) }
+}
+if (file('mod.gradle').exists()) apply from: 'mod.gradle'

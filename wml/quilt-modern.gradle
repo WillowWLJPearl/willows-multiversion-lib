@@ -1,0 +1,7 @@
+plugins { id 'net.fabricmc.fabric-loom' version '1.19.7' }
+apply from: 'wml/common.gradle'
+repositories { maven { url = 'https://maven.quiltmc.org/repository/release/' } }
+dependencies {
+    minecraft "com.mojang:minecraft:${mc}"
+    implementation "org.quiltmc:quilt-loader:${gradle.wmlTarget.quilt}@jar"
+}

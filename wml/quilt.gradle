@@ -1,0 +1,14 @@
+plugins { id 'net.fabricmc.fabric-loom-remap' version '1.17.21' }
+apply from: 'wml/common.gradle'
+repositories {
+    maven { url = 'https://maven.quiltmc.org/repository/release/' }
+}
+dependencies {
+    minecraft "com.mojang:minecraft:${mc}"
+    if (mc == '1.14.4') {
+        mappings 'net.fabricmc:yarn:1.14.4+build.18:v2'
+    } else {
+        mappings loom.officialMojangMappings()
+    }
+    modImplementation "org.quiltmc:quilt-loader:${gradle.wmlTarget.quilt}@jar"
+}

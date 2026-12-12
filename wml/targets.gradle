@@ -1,0 +1,18 @@
+def mc = settings.providers.gradleProperty('mc').get()
+def loader = settings.providers.gradleProperty('loader').get()
+def targets = new groovy.json.JsonSlurper().parse(new File(settingsDir, 'wml/targets.json'))
+def target = targets[mc]
+if (!target || !(loader in ['fabric', 'neoforge', 'forge', 'quilt']) || !target[loader]) {
+    throw new GradleException("Unsupported target ${loader} ${mc}. See wml/targets.json")
+}
+gradle.ext.wmlTarget = target
+rootProject.buildFileName = "wml/${loader == 'fabric' && target.remap ? 'fabric-remap' : loader}.gradle"
+if (loader == 'forge') {
+    settings.pluginManagement.repositories.maven { url = 'https://maven.minecraftforge.net/' }
+}
+if (loader == 'fabric' && target.yarn && !mc.startsWith('1.14')) {
+    settings.pluginManagement.repositories.maven { url = 'https://maven.legacyfabric.net/' }
+    rootProject.buildFileName = 'wml/legacy-fabric.gradle'
+}
+if (loader == 'quilt' && !target.remap) rootProject.buildFileName = 'wml/quilt-modern.gradle'
+if (loader == 'neoforge' && mc == '1.20.1') rootProject.buildFileName = 'wml/neo-1201.gradle'

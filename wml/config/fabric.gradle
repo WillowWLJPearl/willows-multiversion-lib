@@ -1,0 +1,190 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+
+def o = project.wmlOptions
+def catalog = new JsonSlurper().parse(file('wml/config/menus.json'))
+def api = catalog[mc]
+def quilt = loader == 'quilt'
+def configDir = quilt ? 'org.quiltmc.loader.api.QuiltLoader.getConfigDir()' :
+                        'net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir()'
+def defs = o.rows.collect { r ->
+    "        defaults.put(\"$r.key\", $r.value); labels.put(\"$r.key\", ${o.q(r.label)});"
+}.join('\n')
+def parse = o.rows.collect { r ->
+    def value = r.type == 'String' ? 'text' : "${r.type}.valueOf(text)"
+    def validate = r.bounds ? "if (!(n >= $r.min && n <= $r.max)) throw new IllegalArgumentException(key);" :
+                   r.type == 'Boolean' ? 'if (!text.equalsIgnoreCase("true") && !text.equalsIgnoreCase("false")) throw new IllegalArgumentException(key);' : ''
+    "            case \"$r.key\": { $r.type n = $value; $validate return n; }"
+}.join('\n')
+o.write('Settings', """
+import java.util.*;
+import java.io.*;
+import java.nio.file.*;
+import java.nio.charset.StandardCharsets;
+
+public final class Settings {
+    private static final Path path = ${configDir}.resolve("${mod_id}-client.properties");
+    static final Map<String,Object> defaults = new LinkedHashMap<>();
+    static final Map<String,String> labels = new LinkedHashMap<>();
+    private static final Properties data = new Properties();
+    static {
+$defs
+        reload();
+    }
+    static Object parse(String key, String text) {
+        switch (key) {
+$parse
+            default: throw new IllegalArgumentException(key);
+        }
+    }
+    static Object read(String key) {
+        String text = data.getProperty(key);
+        if (text != null) {
+            try { return parse(key, text); } catch (IllegalArgumentException ignored) {}
+        }
+        return defaults.get(key);
+    }
+    static void set(String key, Object value) {
+        data.setProperty(key, parse(key, value.toString()).toString());
+    }
+    public static synchronized void reload() {
+        if (!Files.exists(path)) {
+            data.clear();
+            defaults.forEach(Settings::set);
+            save();
+            return;
+        }
+        try (Reader in = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            Properties next = new Properties();
+            next.load(in);
+            data.clear();
+            data.putAll(next);
+        } catch (IOException | IllegalArgumentException e) {
+            System.err.println("Could not read " + path + ": " + e);
+        }
+    }
+    static synchronized void save() {
+        try {
+            Files.createDirectories(path.getParent());
+            Path tmp = Files.createTempFile(path.getParent(), "wml", ".tmp");
+            try {
+                try (Writer out = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+                    data.store(out, "$mod_id client settings");
+                }
+                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
+            } finally { Files.deleteIfExists(tmp); }
+        } catch (IOException e) { throw new UncheckedIOException(e); }
+    }
+${o.getters { r -> "($r.type) read(\"$r.key\")" }}
+}
+""")
+o.integrations << 'client properties'
+if (!api) return
+
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven'; metadataSources { artifact() } } }
+        filter { api.values().each { coord -> includeModule('maven.modrinth', coord.tokenize(':')[0]) } }
+    }
+}
+api.each { name, coord ->
+    dependencies.add(gradle.wmlTarget.remap ? 'modCompileOnly' : 'compileOnly', "maven.modrinth:${coord}") { transitive = false }
+}
+o.integrations.addAll(api.keySet())
+def entry = "${o.pkg}.Menu".toString()
+def manifest = quilt ? 'quilt.mod.json' : 'fabric.mod.json'
+tasks.named('processResources') {
+    inputs.property('wmlMenu',entry)
+    doLast {
+        def f = new File(destinationDir, manifest)
+        def json = new JsonSlurper().parse(f)
+        def root = quilt ? json.quilt_loader : json
+        if (!root.entrypoints) root.entrypoints = [:]
+        def old = root.entrypoints.modmenu
+        if (old && old != entry && old != [entry]) throw new GradleException('A modmenu entrypoint already exists. Remove it before using WML settings.')
+        root.entrypoints.modmenu = [entry]
+        f.setText(JsonOutput.prettyPrint(JsonOutput.toJson(json))+'\n','UTF-8')
+    }
+}
+def legacy = mc == '1.8.9'
+def screen = legacy || (quilt && mc == '1.14.4') ? 'net.minecraft.client.gui.screen.Screen' : 'net.minecraft.client.gui.screens.Screen'
+def menu = o.ge('1.16.4') ? 'com.terraformersmc.modmenu.api' : 'io.github.prospector.modmenu.api'
+def factories = [cloth:['me.shedaniel.clothconfig2.api.ConfigBuilder','ClothPanel'],
+                 yacl:['dev.isxander.yacl3.api.YetAnotherConfigLib','YaclPanel']]
+def order = o.schema.prefer == 'yacl' ? ['yacl','cloth'] : ['cloth','yacl']
+def choices = order.findAll { api[it] }.collect { k ->
+    def pair = factories[k]
+    """        if (present("${pair[0]}")) return ${pair[1]}::open;"""
+}.join('\n')
+def method = mc == '1.14.4' ? 'java.util.function.Function<Screen, ? extends Screen> getConfigScreenFactory' : 'ConfigScreenFactory<?> getModConfigScreenFactory'
+def fallback = legacy ? 'return LegacyPanel::new;' : o.ge('1.19.3') ? 'return BasicPanel::new;' : 'return parent -> null;'
+o.write('Menu', """
+import ${menu}.*;
+import $screen;
+public final class Menu implements ModMenuApi {
+    public String getModId() { return "$mod_id"; }
+    private static boolean present(String type) {
+        try { Class.forName(type, false, Menu.class.getClassLoader()); return true; }
+        catch (ClassNotFoundException | LinkageError missing) { return false; }
+    }
+    @Override public ${method}() {
+$choices
+        $fallback
+    }
+}
+""")
+o.screen = screen
+if (legacy) {
+    apply from: 'wml/config/legacy-panel.gradle'
+    return
+}
+def text = { literal -> !o.ge('1.16') ? literal : o.ge('1.19') ? "net.minecraft.network.chat.Component.literal($literal)" : "new net.minecraft.network.chat.TextComponent($literal)" }
+def entries = o.rows.collect { r ->
+    def kind = [Boolean:'BooleanToggle', Integer:'IntField',Double:'DoubleField',String:'StrField'][r.type]
+    def range = r.bounds ? ".setMin($r.min).setMax($r.max)" : ''
+    """        b.getOrCreateCategory(${text(o.q(r.group))}).addEntry(b.entryBuilder()
+            .start${kind}(${text(o.q(r.label))}, Settings.get_${r.key}())
+            .setDefaultValue($r.value)$range
+            .setTooltip(${text(o.q(r.desc))})
+            .setSaveConsumer(value -> Settings.set("$r.key", value)).build());"""
+}.join('\n')
+o.write('ClothPanel', """
+import $screen;
+import me.shedaniel.clothconfig2.api.ConfigBuilder;
+final class ClothPanel {
+    static Screen open(Screen parent) {
+        ConfigBuilder b = ConfigBuilder.create().setParentScreen(parent).setTitle(${text(o.title)});
+        b.setSavingRunnable(Settings::save);
+$entries
+        return b.build();
+    }
+}
+""")
+if (api.yacl) {
+    def categories = o.rows.groupBy { it.group }.collect { group, list ->
+        def options = list.collect { r ->
+            def kind = [Boolean:'Boolean',Integer:'IntegerField',Double:'DoubleField',String:'String'][r.type]
+            def range = r.bounds ? ".range($r.min,$r.max)" : ''
+            """                .option(Option.<$r.type>createBuilder().name(${text(o.q(r.label))})
+                    .description(OptionDescription.of(${text(o.q(r.desc))}))
+                    .binding($r.value, Settings::get_${r.key}, value -> Settings.set("$r.key",value))
+                    .controller(opt -> ${kind}ControllerBuilder.create(opt)$range).build())"""
+        }.join('\n')
+        """            .category(ConfigCategory.createBuilder().name(${text(o.q(group))})
+$options
+                .build())"""
+    }.join('\n')
+    o.write('YaclPanel', """
+import $screen;
+import dev.isxander.yacl3.api.*;
+import dev.isxander.yacl3.api.controller.*;
+final class YaclPanel {
+    static Screen open(Screen parent) {
+        return YetAnotherConfigLib.createBuilder().title(${text(o.title)})
+$categories
+            .save(Settings::save).build().generateScreen(parent);
+    }
+}
+""")
+}
+if (o.ge('1.19.3')) apply from: 'wml/config/basic-panel.gradle'

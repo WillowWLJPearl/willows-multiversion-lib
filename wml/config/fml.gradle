@@ -1,0 +1,68 @@
+def o = project.wmlOptions
+def fml = mc == '1.7.10' ? 'cpw.mods.fml' : 'net.minecraftforge.fml'
+o.factory = ", guiFactory = \"${o.pkg}.ConfigFactory\""
+o.registration = 'Settings.load();'
+o.integrations << 'Forge GuiConfig'
+def props = o.rows.collect { r ->
+    "    private static Property p_${r.key};"
+}.join('\n')
+def declarations = o.rows.collect { r ->
+    "        p_${r.key} = config.get(\"$r.group\", \"$r.key\", $r.value, ${o.q(r.desc)}$r.bounds);"
+}.join('\n')
+def categories = o.rows*.group.unique().collect { g ->
+    "        list.add(new ConfigElement(Settings.config.getCategory(\"$g\")));"
+}.join('\n')
+o.write('Settings', """
+import java.io.File;
+import net.minecraftforge.common.config.Configuration;
+import net.minecraftforge.common.config.Property;
+import ${fml}.common.Loader;
+
+public final class Settings {
+    static Configuration config;
+$props
+    public static void load() {
+        config = new Configuration(new File(Loader.instance().getConfigDir(), "${mod_id}.cfg"));
+        config.load();
+$declarations
+        if (config.hasChanged()) config.save();
+    }
+${o.getters { r -> "p_${r.key} == null ? $r.value : p_${r.key}.get${r.type == 'Integer' ? 'Int' : r.type}()" }}
+}
+""")
+def factory = o.ge('1.12') ? """
+    public boolean hasConfigGui() { return true; }
+    public GuiScreen createConfigGui(GuiScreen parent) { return new Panel(parent); }
+""" : """
+    public Class<? extends GuiScreen> mainConfigGuiClass() { return Panel.class; }
+    public RuntimeOptionGuiHandler getHandlerFor(RuntimeOptionCategoryElement category) { return null; }
+"""
+o.write('ConfigFactory', """
+import java.util.*;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiScreen;
+import ${fml}.client.IModGuiFactory;
+import ${fml}.client.config.GuiConfig;
+import ${fml}.client.config.IConfigElement;
+import net.minecraftforge.common.config.ConfigElement;
+
+public final class ConfigFactory implements IModGuiFactory {
+    public void initialize(Minecraft game) {}
+    public Set<RuntimeOptionCategoryElement> runtimeGuiCategories() { return Collections.emptySet(); }
+$factory
+    static List<IConfigElement> elements() {
+        List<IConfigElement> list = new ArrayList<>();
+$categories
+        return list;
+    }
+    public static final class Panel extends GuiConfig {
+        public Panel(GuiScreen parent) {
+            super(parent, elements(), "$mod_id", false, false, $o.title);
+        }
+        @Override public void onGuiClosed() {
+            super.onGuiClosed();
+            if (Settings.config.hasChanged()) Settings.config.save();
+        }
+    }
+}
+""")

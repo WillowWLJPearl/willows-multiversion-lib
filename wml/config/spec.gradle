@@ -1,0 +1,77 @@
+def o = project.wmlOptions
+def neo = loader == 'neoforge' && !o.earlyNeo
+def base = neo ? 'net.neoforged' : 'net.minecraftforge'
+def spec = neo ? 'ModConfigSpec' : 'ForgeConfigSpec'
+def context = neo ? o.ge('1.20.5') : o.ge('1.21.1')
+def clazz = neo ? 'net.neoforged.fml.ModContainer' : 'net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext'
+if (context) o.context = "$clazz context"
+def owner = context ? 'context' : "${base}.fml.ModLoadingContext.get()"
+o.registration = "${owner}.registerConfig(${base}.fml.config.ModConfig.Type.CLIENT, Settings.SPEC);"
+o.integrations << spec
+def declarations = o.rows.collect { r ->
+    def op = r.bounds ? 'defineInRange' : 'define'
+    """        b.push("$r.group");
+        v_${r.key} = b.comment(${o.q(r.desc)}).translation("${mod_id}.config.$r.key").${op}("$r.key", $r.value$r.bounds);
+        b.pop();"""
+}.join('\n')
+def fields = o.rows.collect { r -> "    static final ${spec}.ConfigValue<${r.type}> v_${r.key};" }.join('\n')
+o.write('Settings', """
+import ${base}.${neo ? 'neoforge.' : ''}common.${spec};
+
+public final class Settings {
+    public static final $spec SPEC;
+$fields
+    static {
+        ${spec}.Builder b = new ${spec}.Builder();
+$declarations
+        SPEC = b.build();
+    }
+${o.getters { r -> (o.ge('1.20.1') ? "SPEC.isLoaded() ? v_${r.key}.get() : $r.value" : "v_${r.key}.get()") }}
+}
+""")
+if (neo && o.ge('1.21.1')) {
+    o.integrations << 'NeoForge ConfigurationScreen'
+    def dist = o.ge('1.21.9') ? 'getDist()' : 'dist'
+    o.registration += """
+        if (net.neoforged.fml.loading.FMLEnvironment.${dist}.isClient()) ClientConfig.register(context);"""
+    o.write('ClientConfig', '''
+import net.neoforged.fml.ModContainer;
+import net.neoforged.neoforge.client.gui.ConfigurationScreen;
+import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
+final class ClientConfig {
+    static void register(ModContainer container) {
+        container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
+    }
+}
+''')
+}
+if (!neo && o.ge('1.19.3')) {
+    o.registration += """
+        if (net.minecraftforge.fml.loading.FMLEnvironment.dist.isClient()) ClientConfig.register($owner);"""
+    o.write('ClientConfig', """
+import net.minecraftforge.client.ConfigScreenHandler.ConfigScreenFactory;
+import net.minecraftforge.fml.ModList;
+final class ClientConfig {
+    static void register(${context ? clazz : 'net.minecraftforge.fml.ModLoadingContext'} context) {
+        // Allow spec-based editors to provide their own richer screen.
+        for (String id : new String[]{"configured", "forgeconfigscreens", "recs", "configworkshop"}) {
+            if (ModList.${o.ge('26.1') ? '' : 'get().'}isLoaded(id)) return;
+        }
+        context.registerExtensionPoint(ConfigScreenFactory.class, () -> new ConfigScreenFactory((game, parent) -> new BasicPanel(parent)));
+    }
+}
+""")
+    apply from: 'wml/config/basic-panel.gradle'
+}
+def language = o.rows.collectEntries { r -> [("${mod_id}.config.$r.key".toString()):r.label] }
+def langPath = "assets/${mod_id}/lang/en_us.json".toString()
+tasks.named('processResources') {
+    inputs.properties(language)
+    doLast {
+        def f = new File(destinationDir,langPath)
+        def input = sourceSets.main.resources.matching { include langPath }.files.find { it.isFile() }
+        def original = input ? new groovy.json.JsonSlurper().parse(input) : [:]
+        f.parentFile.mkdirs()
+        f.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(language + original))+'\n','UTF-8')
+    }
+}

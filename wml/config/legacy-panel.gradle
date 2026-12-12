@@ -1,0 +1,64 @@
+def o = project.wmlOptions
+o.write('LegacyPanel', '''
+import java.util.*;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.TextFieldWidget;
+
+public final class LegacyPanel extends Screen {
+    private final Screen parent;
+    private final List<String> keys = new ArrayList<>(Settings.defaults.keySet());
+    private final Map<String,Object> draft = new LinkedHashMap<>();
+    private int index;
+    private TextFieldWidget input;
+    public LegacyPanel(Screen parent) {
+        this.parent = parent;
+        for (String k : keys) draft.put(k, Settings.read(k));
+    }
+    @Override public void init() {
+        buttons.clear();
+        int x = width / 2 - 100, y = height / 2 - 50;
+        String k = keys.get(index);
+        Object value = draft.get(k);
+        buttons.add(new ButtonWidget(0,x,y,25,20,"<"));
+        buttons.add(new ButtonWidget(1,x+175,y,25,20,">"));
+        buttons.add(new ButtonWidget(2,x+26,y,148,20,Settings.labels.get(k)));
+        input = null;
+        if (value instanceof Boolean) buttons.add(new ButtonWidget(3,x,y+25,200,20,value.toString()));
+        else {
+            input = new TextFieldWidget(4,textRenderer,x,y+25,200,20);
+            input.setMaxLength(Math.max(value.toString().length(),1024));
+            input.setText(value.toString());
+        }
+        buttons.add(new ButtonWidget(5,x,y+50,65,20,"Cancel"));
+        buttons.add(new ButtonWidget(6,x+67,y+50,66,20,"Reset"));
+        buttons.add(new ButtonWidget(7,x+135,y+50,65,20,"Save"));
+    }
+    @Override public void buttonClicked(ButtonWidget b) {
+        String k = keys.get(index);
+        if (b.id == 5) { client.setScreen(parent); return; }
+        if (b.id == 6) { draft.put(k,Settings.defaults.get(k)); init(); return; }
+        if (input != null) {
+            try { draft.put(k,Settings.parse(k,input.getText())); }
+            catch (IllegalArgumentException e) { b.message = "Invalid"; return; }
+        }
+        if (b.id == 0) index = (index+keys.size()-1)%keys.size();
+        if (b.id == 1) index = (index+1)%keys.size();
+        if (b.id == 3) draft.put(k,!(Boolean)draft.get(k));
+        if (b.id == 7) { draft.forEach(Settings::set); Settings.save(); client.setScreen(parent); return; }
+        init();
+    }
+    @Override public void keyPressed(char c, int key) {
+        if (key == 1) client.setScreen(parent);
+        else if (input != null) input.keyPressed(c,key);
+    }
+    @Override public void mouseClicked(int x, int y, int button) {
+        if (input != null) input.mouseClicked(x,y,button);
+        super.mouseClicked(x,y,button);
+    }
+    @Override public void render(int x, int y, float tick) {
+        super.render(x,y,tick);
+        if (input != null) input.render();
+    }
+}
+''')

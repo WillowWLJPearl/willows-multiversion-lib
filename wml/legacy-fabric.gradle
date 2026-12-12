@@ -1,0 +1,13 @@
+plugins {
+    id 'net.fabricmc.fabric-loom-remap' version '1.16.1'
+    id 'legacy-looming' version '1.16.1'
+}
+apply from: 'wml/common.gradle'
+if (mc == '1.7.10') {
+    loom.runs.client.programArgs '--userProperties', '{}'
+}
+dependencies {
+    minecraft "com.mojang:minecraft:${mc}"
+    mappings(legacy.yarn(project.mc, gradle.wmlTarget.yarn.toString()))
+    modImplementation "net.fabricmc:fabric-loader:${gradle.wmlTarget.fabric}"
+}

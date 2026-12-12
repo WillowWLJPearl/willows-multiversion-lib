@@ -1,0 +1,55 @@
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle' version '7.0.42'
+    id 'net.minecraftforge.renamer' version '1.1.8' apply false
+}
+def legacy = gradle.wmlTarget.java < 21
+if (legacy) apply plugin: 'net.minecraftforge.renamer'
+apply from: 'wml/common.gradle'
+minecraft {
+    if (gradle.wmlTarget.mcp) mappings channel: 'stable', version: gradle.wmlTarget.mcp
+    else if (gradle.wmlTarget.remap) mappings channel: 'official', version: project.mc
+    // ForgeGradle 7 imports the actual launch arguments from Mavenizer metadata.
+    runs {
+        register('client') {
+            workingDir.set(layout.projectDirectory.dir("run/forge/${project.mc}/client"))
+        }
+        register('server') {
+            workingDir.set(layout.projectDirectory.dir("run/forge/${project.mc}/server"))
+            args '--nogui'
+        }
+    }
+}
+repositories {
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+}
+dependencies {
+    implementation minecraft.dependency("net.minecraftforge:forge:${mc}-${gradle.wmlTarget.forge}".toString())
+}
+
+// Before Minecraft 1.20.5, production Forge expects SRG names.
+if (legacy) {
+    tasks.named('jar', Jar) { archiveClassifier = 'unobfuscated' }
+    renamer.mappings.from minecraft.dependency.toSrgFile
+    renamer.classes(tasks.named('jar', Jar)) { archiveClassifier = '' }
+    tasks.named('renameJar') { javaLauncher.set(project.javaToolchains.launcherFor(project.java.toolchain)) }
+    tasks.named('assemble') { dependsOn 'renameJar' }
+}
+
+// The Gradle daemon and compiler may use a newer JVM than the game.
+// LaunchWrapper on Minecraft <= 1.12.2 in particular requires Java 8.
+// Configure only game runs; Mavenizer and the renamer keep their own JDKs.
+def gameJava = JavaLanguageVersion.of(gradle.wmlTarget.java as int)
+def gameLauncher = javaToolchains.launcherFor {
+    languageVersion = gameJava
+}
+tasks.withType(JavaExec).configureEach {
+    if (name in ['runClient', 'runServer']) {
+        javaLauncher.set(gameLauncher)
+        doFirst {
+            logger.lifecycle("WML game JVM: " + javaLauncher.get().metadata.languageVersion + " (" + javaLauncher.get().executablePath.asFile + ")")
+        }
+    }
+}

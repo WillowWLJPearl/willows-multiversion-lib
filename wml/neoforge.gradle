@@ -1,0 +1,16 @@
+plugins { id 'net.neoforged.moddev' version '2.0.150' }
+apply from: 'wml/common.gradle'
+neoForge {
+    version = gradle.wmlTarget.neoforge
+    mods { create(project.mod_id) { sourceSet sourceSets.main } }
+    runs {
+        client {
+            client()
+            gameDirectory = project.file("run/${project.loader}/${project.mc}/client")
+        }
+        server {
+            server()
+            gameDirectory = project.file("run/${project.loader}/${project.mc}/server")
+        }
+    }
+}

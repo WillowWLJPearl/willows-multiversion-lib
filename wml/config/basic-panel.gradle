@@ -1,0 +1,91 @@
+def o = project.wmlOptions
+def forge = loader in ['forge','neoforge']
+def defs = o.rows.collect { r ->
+    "        add(\"$r.key\", ${o.q(r.group+' / '+r.label)}, ${o.q(r.desc)}, $r.value, Settings.get_${r.key}());"
+}.join('\n')
+def parse = o.rows.collect { r ->
+    def expr = r.type == 'String' ? 'text' : "${r.type}.valueOf(text)"
+    def validate = r.bounds ? "if (!(v >= $r.min && v <= $r.max)) throw new IllegalArgumentException(key);" : ''
+    "            case \"$r.key\": { $r.type v = $expr; $validate return v; }"
+}.join('\n')
+def save = o.rows.collect { r ->
+    forge ? "        Settings.v_${r.key}.set(($r.type) draft.get(\"$r.key\"));" :
+            "        Settings.set(\"$r.key\", draft.get(\"$r.key\"));"
+}.join('\n')
+def show = o.ge('26.2') ? 'minecraft.gui.setScreen(parent)' : 'minecraft.setScreen(parent)'
+o.integrations << 'built-in editor'
+o.write('BasicPanel', """
+import java.util.*;
+import net.minecraft.client.gui.components.*;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+
+// Keep edits in memory until Save. Rebuilding the screen on resize preserves the draft.
+final class BasicPanel extends Screen {
+    private final Screen parent;
+    private final List<String> keys = new ArrayList<>();
+    private final Map<String,Object> draft = new LinkedHashMap<>(), defaults = new LinkedHashMap<>();
+    private final Map<String,String> labels = new HashMap<>(), hints = new HashMap<>();
+    private int index;
+    private Button previous, next, save;
+    BasicPanel(Screen parent) {
+        super(Component.literal($o.title));
+        this.parent = parent;
+$defs
+    }
+    private void add(String key, String label, String hint, Object def, Object value) {
+        keys.add(key); labels.put(key, label); hints.put(key, hint);
+        defaults.put(key, def); draft.put(key, value);
+    }
+    private static Object parse(String key, String text) {
+        switch (key) {
+$parse
+            default: throw new IllegalArgumentException(key);
+        }
+    }
+    private Button button(String text, int x, int y, int w, Runnable action) {
+        return addRenderableWidget(Button.builder(Component.literal(text), b -> action.run())
+                .bounds(x,y,w,20).build());
+    }
+    private void select(int i) { index = i; clearWidgets(); init(); }
+    private void valid(boolean ok) {
+        previous.active = ok && index > 0;
+        next.active = ok && index + 1 < keys.size();
+        save.active = ok;
+    }
+    @Override protected void init() {
+        int x = width / 2 - 140, y = height / 2 - 60;
+        String key = keys.get(index);
+        Object value = draft.get(key);
+        button(title.getString() + "  " + (index + 1) + "/" + keys.size(), x,y,280, () -> {}).active = false;
+        previous = button("<",x,y+24,24, () -> select(index-1));
+        next = button(">",x+256,y+24,24, () -> select(index+1));
+        button(labels.get(key),x+27,y+24,226, () -> {}).setTooltip(Tooltip.create(Component.literal(hints.get(key))));
+        save = button("Save",x+188,y+76,92,this::commit);
+        button("Cancel",x,y+76,92,this::onClose);
+        button("Reset",x+94,y+76,92, () -> { draft.put(key,defaults.get(key)); select(index); });
+        if (value instanceof Boolean) {
+            button((Boolean)value ? "ON" : "OFF",x,y+49,280, () -> {
+                draft.put(key, !(Boolean)value); select(index);
+            });
+        } else {
+            EditBox box = new EditBox(font,${o.ge('1.21') ? '' : 'x,y+49,'}280,20,Component.literal(labels.get(key)));
+            ${o.ge('1.21') ? 'box.setPosition(x,y+49);' : ''}
+            box.setMaxLength(Math.max(1024,value.toString().length()));
+            box.setValue(value.toString());
+            box.setResponder(s -> {
+                try { draft.put(key,parse(key,s)); box.setTextColor(0xFFFFFF); valid(true); }
+                catch (IllegalArgumentException ex) { box.setTextColor(0xFF7070); valid(false); }
+            });
+            addRenderableWidget(box);
+        }
+        valid(true);
+    }
+    private void commit() {
+$save
+        ${forge ? 'Settings.SPEC.save();' : 'Settings.save();'}
+        onClose();
+    }
+    @Override public void onClose() { $show; }
+}
+""")

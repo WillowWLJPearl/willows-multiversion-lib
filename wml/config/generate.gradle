@@ -1,0 +1,73 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+
+def opts = project.wmlOptions
+def ge = { v -> opts.compare(mc, v) >= 0 }
+def read = { p -> new JsonSlurper().parse(file(p), 'UTF-8') }
+def schema = read('mod-config.json')
+def check = { ok, why -> if (!ok) throw new GradleException("mod-config.json: $why") }
+check(schema instanceof Map && schema.settings instanceof List && schema.settings, 'expected a nonempty settings array')
+check(!(schema.keySet() - ['settings','title','prefer']), 'unknown top-level field')
+check(schema.title == null || schema.title instanceof String, 'title must be text')
+check((schema.prefer ?: 'cloth') in ['cloth','yacl'], 'prefer must be cloth or yacl')
+def rows = []
+def keys = [] as Set
+schema.settings.each { r ->
+    check(r instanceof Map && r.key instanceof String && r.key ==~ /[a-z][A-Za-z0-9_]*/, "invalid key in $r")
+    check(keys.add(r.key), "duplicate key $r.key")
+    check(!(r.keySet() - ['key','label','group','description','default','min','max','since','until','loaders','feature']), "unknown option for $r.key")
+    def group = r.group ?: 'general'
+    check(group instanceof String && group ==~ /[a-z][a-z0-9_]*/, "invalid group for $r.key")
+    ['label','description','feature'].each { k -> check(r[k] == null || r[k] instanceof String, "$k must be text") }
+    ['since','until'].each { k -> check(r[k] == null || r[k] ==~ /[0-9]+(\.[0-9]+){1,2}/, "invalid $k for $r.key") }
+    check(!r.since || !r.until || opts.compare(r.since,r.until)<=0, "backwards version range for $r.key")
+    check(r.loaders == null || (r.loaders instanceof List && r.loaders && r.loaders.every { it in ['fabric','forge','neoforge','quilt'] }), "invalid loaders for $r.key")
+    def val = r['default']
+    def type = val instanceof Boolean ? 'Boolean' : val instanceof Integer ? 'Integer' :
+               val instanceof BigDecimal ? 'Double' : val instanceof String ? 'String' : null
+    check(type, "unsupported default for $r.key")
+    if (type in ['Integer','Double']) {
+        check([r.min,r.max,val].every { it instanceof Number && Double.isFinite(it.doubleValue()) && (type != 'Integer' || it instanceof Integer) } &&
+              r.min <= val && val <= r.max && r.min < r.max, "set valid min and max around $r.key")
+    } else check(!r.containsKey('min') && !r.containsKey('max'), "range on nonnumeric $r.key")
+    def active = (!r.since || ge(r.since)) && (!r.until || opts.compare(mc,r.until)<=0) &&
+                 (!r.loaders || loader in r.loaders) && (!r.feature || opts.features.contains(r.feature))
+    def literal = { x -> type == 'Double' ? x.toString()+'D' : JsonOutput.toJson(x) }
+    rows << [key:r.key, group:group, label:r.label ?: r.key, desc:r.description ?: r.label ?: r.key,
+             type:type, value:literal(val), bounds:r.min!=null ? ", ${literal(r.min)}, ${literal(r.max)}" : '',
+             min:r.min!=null ? literal(r.min) : '', max:r.max!=null ? literal(r.max) : '', active:active]
+}
+def pkg = "wml.mod_${mod_id}".toString()
+def files = [:]
+def active = rows.findAll { it.active }
+def q = { x -> JsonOutput.toJson(x.toString()) }
+def write = { name, body -> files[name+'.java'] = ("package $pkg;\n\n"+body).toString() }
+def getters = { expression ->
+    rows.collect { r ->
+        "    public static $r.type get_${r.key}() { return ${r.active ? expression(r) : r.value}; }"
+    }.join('\n')
+}
+def integrations = []
+opts.putAll([rows:active, schema:schema, pkg:pkg, write:write, getters:getters, q:q, ge:ge,
+             title:q(schema.title ?: mod_name), integrations:integrations])
+if (!active) write('Settings', "public final class Settings {\n${getters { }}\n}")
+else if (loader in ['fabric','quilt']) apply from: 'wml/config/fabric.gradle'
+else if (opts.fml) apply from: 'wml/config/fml.gradle'
+else apply from: 'wml/config/spec.gradle'
+
+def output = layout.buildDirectory.dir('generated/settings')
+def generate = tasks.register('generateWmlSettings') {
+    inputs.properties(files)
+    outputs.dir(output)
+    doLast {
+        def dest = output.get().asFile
+        dest.deleteDir()
+        def folder = new File(dest, pkg.replace('.', '/'))
+        folder.mkdirs()
+        files.each { name, body -> new File(folder, name).setText(body, 'UTF-8') }
+    }
+}
+sourceSets.main.java.srcDir(generate)
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+def info = "Settings: ${active*.key}; integrations: ${integrations}"
+tasks.named('wmlInfo') { doLast { println info } }
