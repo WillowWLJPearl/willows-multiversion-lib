@@ -1,0 +1,87 @@
+package dev.willow.multiversionlib.resourcepack;
+
+import java.io.*;
+import java.lang.reflect.*;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.logging.Logger;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.*;
+import net.minecraft.server.packs.repository.Pack;
+import net.minecraft.server.packs.resources.IoSupplier;
+
+public final class ModernPackHooks {
+    private static final Logger LOG=Logger.getLogger("willowsmultiversionlib");
+    private static final Set<String> NONCONFIGURABLE=new HashSet<>();
+    private ModernPackHooks(){}
+    public static PackConfiguration config(String id){
+        PackConfiguration cfg=NativePackConfiguration.existing(id);
+        if(cfg!=null)return cfg;
+        if(NONCONFIGURABLE.contains(id)&&NativePackConfiguration.extension(id)==null)return null;
+        Pack pack=Minecraft.getInstance().getResourcePackRepository().getPack(id);
+        if(pack==null)return null;
+        try(PackResources ignored=pack.open()){
+            cfg=NativePackConfiguration.existing(id);
+            if(cfg==null)NONCONFIGURABLE.add(id);
+            return cfg;
+        }catch(Exception e){return null;}
+    }
+    public static PackResources wrap(PackResources original){
+        if(original==null)return null;
+        String id=original.packId();
+        // Pack.open is also used for server data. Only decorate known client
+        // packs or metadata explicitly requesting configurable assets.
+        Minecraft mc=Minecraft.getInstance();
+        if(mc==null)return original;
+        NativePackConfiguration.Extension extension=NativePackConfiguration.extension(id);
+        PackConfiguration cfg;
+        try{
+            var metadata=extension==null?original.getRootResource("pack.mcmeta"):null;
+            try(InputStream in=metadata==null?null:metadata.get()){
+                cfg=NativePackConfiguration.resolve(id,in,mc.gameDirectory.toPath());
+            }
+        }catch(Exception e){LOG.warning("[WML] Invalid configurable metadata for "+id+": "+e);return original;}
+        if(cfg==null)return original;
+        Map<String,byte[]> overlays=extension==null?Map.of():extension.assets;
+        return (PackResources)Proxy.newProxyInstance(PackResources.class.getClassLoader(),new Class<?>[]{PackResources.class},(self,method,args)->{
+            int count=args==null?0:args.length;
+            if(count==2&&args[0]==PackType.CLIENT_RESOURCES&&args[1] instanceof ResourceLocation){
+                ResourceLocation resource=(ResourceLocation)args[1];String path=path(resource);
+                if(!cfg.allows(path))return null;
+                IoSupplier<InputStream> input=overlays.containsKey(path)?()->new ByteArrayInputStream(overlays.get(path)):original.getResource(PackType.CLIENT_RESOURCES,resource);
+                return filtered(cfg,path,input);
+            }
+            if(count==4&&args[0]==PackType.CLIENT_RESOURCES&&args[3] instanceof PackResources.ResourceOutput){
+                String namespace=(String)args[1],prefix=(String)args[2];
+                PackResources.ResourceOutput output=(PackResources.ResourceOutput)args[3];
+                original.listResources(PackType.CLIENT_RESOURCES,namespace,prefix,(resource,input)->{
+                    String path=path(resource);
+                    if(!overlays.containsKey(path)&&cfg.allows(path))output.accept(resource,filtered(cfg,path,input));
+                });
+                String root="assets/"+namespace+"/";
+                for(var row:overlays.entrySet()){
+                    String path=row.getKey();
+                    if(!path.startsWith(root)||!cfg.allows(path))continue;
+                    String relative=path.substring(root.length());
+                    if(!prefix.isEmpty()&&!relative.equals(prefix)&&!relative.startsWith(prefix+"/"))continue;
+                    output.accept(ResourceLocation.fromNamespaceAndPath(namespace,relative),filtered(cfg,path,()->new ByteArrayInputStream(row.getValue())));
+                }
+                return null;
+            }
+            if(count==1&&args[0]==PackType.CLIENT_RESOURCES&&Set.class.isAssignableFrom(method.getReturnType())){
+                Set<String> domains=new HashSet<>(original.getNamespaces(PackType.CLIENT_RESOURCES));
+                for(String path:overlays.keySet())if(path.startsWith("assets/"))domains.add(path.split("/",3)[1]);
+                return domains;
+            }
+            if(extension!=null&&count==1&&args[0] instanceof String[] parts&&parts.length==1&&parts[0].equals("wml_configurable.mcmeta")){
+                return (IoSupplier<InputStream>)()->new ByteArrayInputStream(extension.metadata);
+            }
+            try{return method.invoke(original,args);}catch(InvocationTargetException e){throw e.getCause();}
+        });
+    }
+    private static String path(ResourceLocation id){return "assets/"+id.getNamespace()+"/"+id.getPath();}
+    private static IoSupplier<InputStream> filtered(PackConfiguration cfg,String path,IoSupplier<InputStream> input){
+        return input==null?null:()->cfg.filterJson(path,input.get());
+    }
+}

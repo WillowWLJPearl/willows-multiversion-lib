@@ -45,3 +45,7 @@ A parent has its own enabled state, separate from its children. Turning it off h
 The Forge 1.7.10 client adapter adds a gear to the upper-right of a configurable pack's icon on hover. Click to open its nested settings screen; Done saves locally and reloads a currently active pack, Cancel discards unsaved changes. Settings are stored per pack filename under `config/wml-resourcepacks/`; the original pack archive is not rewritten. Supports local folder and ZIP packs. Server-provided and native built-in packs are not currently hooked. Other Minecraft versions/loaders need their own adapter.
 
 Run `./gradlew packConfigurationTest` for the loader-independent regression test. The GUI integration still needs game testing.
+
+## Native pack extension API
+
+`NativePackConfiguration.register(packId, metadataBytes, assets)` associates configurable metadata and optional replacement resources with the existing pack ID. Client-side Pack.open wrappers filter lookup and enumeration without changing the source archive or pack order. `enabled(packId, categoryId)` lets renderer extensions honor the same category state. Modern adapters cover 1.21.1–1.21.5, 1.21.11 and 26.x; other versions still need their own GUI/resource adapters. These integrations have not been compiled or run across the matrix. On remapped versions the proxy dispatches by argument signature instead of relying on obfuscated method names.

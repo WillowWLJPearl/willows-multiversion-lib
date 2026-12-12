@@ -13,7 +13,6 @@ import net.minecraft.server.packs.resources.IoSupplier;
 
 public final class ModernPackHooks {
     private static final Logger LOG=Logger.getLogger("willowsmultiversionlib");
-    private static final Map<String,Pack> KNOWN=new HashMap<>();
     private static final Set<String> NONCONFIGURABLE=new HashSet<>();
     private ModernPackHooks(){}
     public static PackConfiguration config(String id){
@@ -46,14 +45,14 @@ public final class ModernPackHooks {
         if(cfg==null)return original;
         Map<String,byte[]> overlays=extension==null?Map.of():extension.assets;
         return (PackResources)Proxy.newProxyInstance(PackResources.class.getClassLoader(),new Class<?>[]{PackResources.class},(self,method,args)->{
-            String name=method.getName();
-            if(name.equals("getResource")&&args[0]==PackType.CLIENT_RESOURCES){
+            int count=args==null?0:args.length;
+            if(count==2&&args[0]==PackType.CLIENT_RESOURCES&&args[1] instanceof Identifier){
                 Identifier resource=(Identifier)args[1];String path=path(resource);
                 if(!cfg.allows(path))return null;
                 IoSupplier<InputStream> input=overlays.containsKey(path)?()->new ByteArrayInputStream(overlays.get(path)):original.getResource(PackType.CLIENT_RESOURCES,resource);
                 return filtered(cfg,path,input);
             }
-            if(name.equals("listResources")&&args[0]==PackType.CLIENT_RESOURCES){
+            if(count==4&&args[0]==PackType.CLIENT_RESOURCES&&args[3] instanceof PackResources.ResourceOutput){
                 String namespace=(String)args[1],prefix=(String)args[2];
                 PackResources.ResourceOutput output=(PackResources.ResourceOutput)args[3];
                 original.listResources(PackType.CLIENT_RESOURCES,namespace,prefix,(resource,input)->{
@@ -70,12 +69,12 @@ public final class ModernPackHooks {
                 }
                 return null;
             }
-            if(name.equals("getNamespaces")&&args[0]==PackType.CLIENT_RESOURCES){
+            if(count==1&&args[0]==PackType.CLIENT_RESOURCES&&Set.class.isAssignableFrom(method.getReturnType())){
                 Set<String> domains=new HashSet<>(original.getNamespaces(PackType.CLIENT_RESOURCES));
                 for(String path:overlays.keySet())if(path.startsWith("assets/"))domains.add(path.split("/",3)[1]);
                 return domains;
             }
-            if(name.equals("getRootResource")&&extension!=null&&args!=null&&args.length==1&&args[0] instanceof String[] parts&&parts.length==1&&parts[0].equals("wml_configurable.mcmeta")){
+            if(extension!=null&&count==1&&args[0] instanceof String[] parts&&parts.length==1&&parts[0].equals("wml_configurable.mcmeta")){
                 return (IoSupplier<InputStream>)()->new ByteArrayInputStream(extension.metadata);
             }
             try{return method.invoke(original,args);}catch(InvocationTargetException e){throw e.getCause();}

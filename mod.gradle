@@ -41,7 +41,7 @@ def packTest = tasks.register('packConfigurationTest', JavaExec) {
 tasks.named('check') { dependsOn packTest }
 
 // Modern native and local pack adapter, using the unobfuscated 26.x client API.
-if (wmlOptions.features.contains('configurable_packs_26')) {
+if (wmlOptions.features.any { it in ['configurable_packs_26','configurable_packs_121','configurable_packs_12111'] }) {
     def config = 'wml.configurable-packs.mixins.json'
     if (loader == 'forge') {
         tasks.named('jar', Jar) { manifest.attributes('MixinConfigs': config) }
