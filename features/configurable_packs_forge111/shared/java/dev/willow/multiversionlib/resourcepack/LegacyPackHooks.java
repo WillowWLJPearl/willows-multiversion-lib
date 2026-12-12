@@ -131,8 +131,8 @@ public final class LegacyPackHooks {
         GearEntry(GuiScreenResourcePacks parent,ResourcePackRepository.Entry entry,PackConfiguration config){
             super(parent,entry);this.parent=parent;this.entry=entry;this.config=config;
         }
-        @Override public void drawEntry(int index,int x,int y,int width,int height,int mx,int my,boolean selected,float partial){
-            super.drawEntry(index,x,y,width,height,mx,my,selected,partial);
+        @Override public void drawEntry(int index,int x,int y,int width,int height,int mx,int my,boolean selected@PARTIAL_PARAMETER@){
+            super.drawEntry(index,x,y,width,height,mx,my,selected@PARTIAL_ARGUMENT@);
             if(mx>=x&&mx<x+32&&my>=y&&my<y+32){
                 int gx=x+19,gy=y+1;
                 Gui.drawRect(gx,gy,gx+13,gy+13,0xE0202020);

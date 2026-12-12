@@ -144,3 +144,25 @@ if (wmlOptions.features.any { it in ['configurable_packs_legacy_fabric','configu
         }
     }
 }
+
+// Minecraft 1.11.x uses the eight-argument list entry callback.
+// The partial-tick argument was added in 1.12; keep the rest of the GUI shared.
+if (wmlOptions.features.contains('configurable_packs_forge111')) {
+    def partial = wmlOptions.compare(mc, '1.12') >= 0
+    def tokens = [PARTIAL_PARAMETER: partial ? ',float partial' : '',
+                  PARTIAL_ARGUMENT: partial ? ',partial' : '']
+    def adapter = tasks.register('generateLegacyForgePackAdapter', Sync) {
+        inputs.properties(tokens)
+        from('features/configurable_packs_forge111/shared/java') {
+            include '**/*.java'
+            filteringCharset = 'UTF-8'
+            filter { String line ->
+                tokens.each { key, value -> line = line.replace('@' + key + '@', value.toString()) }
+                line
+            }
+        }
+        into(layout.buildDirectory.dir('generated/wml-legacy-forge-pack'))
+    }
+    sourceSets.main.java.srcDir(adapter)
+    tasks.named('compileJava') { dependsOn adapter }
+}
