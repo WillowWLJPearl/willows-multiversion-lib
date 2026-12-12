@@ -35,7 +35,7 @@ The upstream `wml/` directory is managed by the sync workflow. Add repository Ac
 
 ## Status
 
-Project initialization only. No replacement renderer, Veil-like extension, or cross-version runtime API is implemented yet.
+The [rendering API](docs/rendering.md) supports custom shader pipelines, meshes, textures and off-screen rendering. Minecraft 26.3 and 26.4 use RenderPearl and older targets use the OpenGL backend. Forge 1.7.10 also has an opt-in bridge for compatible legacy Tessellator draws.
 
 License: GPL-3.0 (see LICENSE).
 
