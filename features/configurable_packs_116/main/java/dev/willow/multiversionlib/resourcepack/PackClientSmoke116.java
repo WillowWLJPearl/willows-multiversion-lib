@@ -67,7 +67,12 @@ public final class PackClientSmoke116 {
             require(drawn,"gear rendered on icon hover");
             require(row.mouseClicked(62,43,0),"gear click consumed");
             require(client.screen instanceof ModernPackScreen,"configuration screen opened");
-            state.put("test",false);cfg.save(state);
+            ModernPackScreen settings=(ModernPackScreen)client.screen;
+            int panel=Math.min(settings.width-20,320),left=(settings.width-panel)/2;
+            require(settings.mouseClicked(left+10,40,0),"category toggle clicked");
+            require(settings.mouseClicked(left+10,settings.height-20,0),"Done clicked");
+            require(!cfg.snapshot().get("test"),"UI saved disabled category");
+            require(!(client.screen instanceof ModernPackScreen),"Done returned to pack selection");
             try(PackResources resources=pack.open()){
                 require(!resources.hasResource(PackType.CLIENT_RESOURCES,ASSET),"disabled resource hidden");
             }
