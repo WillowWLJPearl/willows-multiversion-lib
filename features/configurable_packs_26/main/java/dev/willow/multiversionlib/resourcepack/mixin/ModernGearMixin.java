@@ -1,0 +1,37 @@
+package dev.willow.multiversionlib.resourcepack.mixin;
+
+import dev.willow.multiversionlib.resourcepack.*;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractSelectionList;
+import net.minecraft.client.input.MouseButtonEvent;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.*;
+import org.spongepowered.asm.mixin.injection.callback.*;
+
+@Mixin(targets="net.minecraft.client.gui.screens.packs.TransferableSelectionList$PackEntry")
+public abstract class ModernGearMixin{
+    @Shadow public abstract String getPackId();
+    private AbstractSelectionList.Entry<?> row(){return (AbstractSelectionList.Entry<?>)(Object)this;}
+    @Inject(method="extractContent",at=@At("TAIL"))
+    private void wml$gear(GuiGraphicsExtractor g,int mx,int my,boolean hovered,float partial,CallbackInfo ci){
+        if(!hovered)return;
+        int x=row().getContentX(),y=row().getContentY();
+        if(mx<x||mx>=x+32||my<y||my>=y+32||ModernPackHooks.config(getPackId())==null)return;
+        int gx=x+19,gy=y+1,c=mx>=gx&&my<gy+13?0xFFFFFFFF:0xFFBBBBBB;
+        g.fill(gx,gy,gx+13,gy+13,0xE0202020);
+        g.fill(gx+4,gy+2,gx+9,gy+11,c);g.fill(gx+2,gy+4,gx+11,gy+9,c);
+        g.fill(gx+3,gy+3,gx+5,gy+5,c);g.fill(gx+8,gy+3,gx+10,gy+5,c);
+        g.fill(gx+3,gy+8,gx+5,gy+10,c);g.fill(gx+8,gy+8,gx+10,gy+10,c);
+        g.fill(gx+5,gy+5,gx+8,gy+8,0xFF202020);
+    }
+    @Inject(method="mouseClicked",at=@At("HEAD"),cancellable=true)
+    private void wml$click(MouseButtonEvent event,boolean twice,CallbackInfoReturnable<Boolean> ci){
+        double x=event.x()-row().getContentX(),y=event.y()-row().getContentY();
+        if(event.button()!=0||x<19||x>=32||y<1||y>=14)return;
+        PackConfiguration config=ModernPackHooks.config(getPackId());if(config==null)return;
+        Minecraft mc=Minecraft.getInstance();
+        mc.setScreen(new ModernPackScreen(mc.screen,getPackId(),config));ci.setReturnValue(true);
+    }
+}

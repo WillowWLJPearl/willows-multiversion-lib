@@ -39,3 +39,27 @@ def packTest = tasks.register('packConfigurationTest', JavaExec) {
     mainClass.set('dev.willow.multiversionlib.resourcepack.PackConfigurationTest')
 }
 tasks.named('check') { dependsOn packTest }
+
+// Modern native and local pack adapter, using the unobfuscated 26.x client API.
+if (wmlOptions.features.contains('configurable_packs_26')) {
+    def config = 'wml.configurable-packs.mixins.json'
+    if (loader == 'forge') {
+        tasks.named('jar', Jar) { manifest.attributes('MixinConfigs': config) }
+        minecraft.runs.configureEach { args "--mixin.config=${config}" }
+    }
+    tasks.named('processResources') {
+        inputs.property('wmlPackMixin', config)
+        doLast {
+            def root = destinationDir
+            if (loader in ['fabric','quilt']) {
+                def meta = new File(root, loader == 'fabric' ? 'fabric.mod.json' : 'quilt.mod.json')
+                def data = new groovy.json.JsonSlurper().parse(meta)
+                def key = loader == 'fabric' ? 'mixins' : 'mixin'
+                data[key] = ((data[key] ?: []) + [config]).unique()
+                meta.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data)) + '\n'
+            } else if (loader == 'neoforge') {
+                new File(root, 'META-INF/neoforge.mods.toml').append('\n[[mixins]]\nconfig="' + config + '"\n')
+            }
+        }
+    }
+}
