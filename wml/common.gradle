@@ -33,15 +33,21 @@ while (included.entrySet().removeIf { e ->
 def roots = ['src'] + included.keySet().collect { "features/$it" }
 def earlyNeo = loader == 'neoforge' && mc == '1.20.1'
 def oldFml = loader == 'forge' && gradle.wmlTarget.forge.tokenize('.')[0].toInteger() < 25
+// Java, Loom and ModDevGradle already register src/main/java and
+// src/main/resources. Adding the same directory again can visit each
+// resource twice, even if the public srcDirs set appears deduplicated.
+def addSourceDirectory = { directorySet, String path ->
+    def candidate = file(path).canonicalFile
+    if (!directorySet.srcDirs.any { it.canonicalFile == candidate }) {
+        directorySet.srcDir(candidate)
+    }
+}
 roots.each { root ->
-    ['main', loader].each { side ->
-        if (earlyNeo && root == 'src' && side == 'neoforge') {
-            sourceSets.main.java.srcDir('src/neoforge-1201/java')
-            sourceSets.main.resources.srcDir('src/neoforge-1201/resources')
-            return
-        }
-        sourceSets.main.java.srcDir("${root}/${side}/java")
-        sourceSets.main.resources.srcDir("${root}/${side}/resources")
+    ['main', loader].unique().each { side ->
+        def directory = earlyNeo && root == 'src' && side == 'neoforge' ?
+            'src/neoforge-1201' : "${root}/${side}"
+        addSourceDirectory(sourceSets.main.java, "${directory}/java")
+        addSourceDirectory(sourceSets.main.resources, "${directory}/resources")
     }
 }
 ext.wmlOptions = [compare:compareVersion, features:included.keySet(), fml:oldFml, earlyNeo:earlyNeo,
