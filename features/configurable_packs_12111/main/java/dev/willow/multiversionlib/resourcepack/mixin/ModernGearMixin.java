@@ -17,10 +17,9 @@ public abstract class ModernGearMixin{
     @Unique private AbstractSelectionList.Entry<?> wml$row(){return (AbstractSelectionList.Entry<?>)(Object)this;}
     @Inject(method="renderContent",at=@At("TAIL"))
     private void wml$gear(GuiGraphics g,int mx,int my,boolean hovered,float partial,CallbackInfo ci){
-        if(!hovered)return;
         int x=wml$row().getContentX(),y=wml$row().getContentY();
         if(mx<x||mx>=x+32||my<y||my>=y+32||ModernPackHooks.config(getPackId())==null)return;
-        int gx=x+19,gy=y+1,c=mx>=gx&&my<gy+13?0xFFFFFFFF:0xFFBBBBBB;
+        int gx=x+19,gy=y+1,c=mx>=gx&&my>=gy&&my<gy+13?0xFFFFFFFF:0xFFBBBBBB;
         g.fill(gx,gy,gx+13,gy+13,0xE0202020);
         g.fill(gx+4,gy+2,gx+9,gy+11,c);g.fill(gx+2,gy+4,gx+11,gy+9,c);
         g.fill(gx+3,gy+3,gx+5,gy+5,c);g.fill(gx+8,gy+3,gx+10,gy+5,c);
