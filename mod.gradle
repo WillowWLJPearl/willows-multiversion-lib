@@ -54,7 +54,7 @@ def packTest = tasks.register('packConfigurationTest', JavaExec) {
 tasks.named('check') { dependsOn packTest }
 
 // Modern native and local pack adapter, using the unobfuscated 26.x client API.
-if (wmlOptions.features.any { it in ['configurable_packs_legacy_fabric','configurable_packs_1140_yarn','configurable_packs_114_yarn','configurable_packs_1144','configurable_packs_26','configurable_packs_262','configurable_packs_116','configurable_packs_119','configurable_packs_1193','configurable_packs_1194','configurable_packs_120','configurable_packs_121','configurable_packs_1219','configurable_packs_12111'] }) {
+if (wmlOptions.features.any { it in ['configurable_packs_legacy_fabric','configurable_packs_113_fabric','configurable_packs_1140_yarn','configurable_packs_114_yarn','configurable_packs_1144','configurable_packs_26','configurable_packs_262','configurable_packs_116','configurable_packs_119','configurable_packs_1193','configurable_packs_1194','configurable_packs_120','configurable_packs_121','configurable_packs_1219','configurable_packs_12111'] }) {
     def config = 'wml.configurable-packs.mixins.json'
     if (loader == 'quilt') {
         repositories { maven { url = 'https://maven.fabricmc.net/' } }
