@@ -2,7 +2,7 @@ package dev.willow.multiversionlib.resourcepack;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screen.ResourcePacksScreen;
-import net.minecraft.client.gui.widget.list.AbstractAbstractResourcePackList;
+import net.minecraft.client.gui.widget.list.AbstractResourcePackList;
 import net.minecraft.client.resources.ClientResourcePackInfo;
 import net.minecraft.resources.IResourcePack;
 import net.minecraft.resources.ResourcePackInfo;
@@ -77,12 +77,13 @@ public final class LegacyPackHooks{
         }
         @Override public void render(int index,int y,int x,int w,int h,int mx,int my,boolean hovered,float tick){
             super.render(index,y,x,w,h,mx,my,hovered,tick);
-            this.x=x;this.y=y;visible=hovered&&mx>=x&&mx<x+32&&my>=y&&my<y+32;
-            if(visible)drawGear(x+19,y+1,mx>=x+19&&my<y+14);
+            this.x=x;this.y=y;visible=true;
+            if(mx>=x&&mx<x+32&&my>=y&&my<y+32)drawGear(x+19,y+1,mx>=x+19&&my>=y+1&&my<y+14);
         }
         @Override public boolean mouseClicked(double mx,double my,int button){
             if(visible&&button==0&&mx>=x+19&&mx<x+32&&my>=y+1&&my<y+14){
-                Minecraft.getInstance().displayGuiScreen(new ModernPackScreen(parent,id,config));return true;
+                PackConfiguration current=ModernPackHooks.config(id);
+                if(current!=null){Minecraft.getInstance().displayGuiScreen(new ModernPackScreen(parent,id,current));return true;}
             }
             return super.mouseClicked(mx,my,button);
         }
