@@ -1,0 +1,140 @@
+// Resolve source mods before loader plugins resolve their classpaths.
+import groovy.json.JsonSlurper
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.charset.StandardCharsets
+
+def spec = new JsonSlurper().parse(new File(settingsDir, 'wml-dependencies.json'))
+def check = { ok, message -> if (!ok) throw new GradleException("wml-dependencies.json: $message") }
+check(spec instanceof Map && spec.keySet() == (['dependencies'] as Set) && spec.dependencies instanceof List,
+      'expected an object containing a dependencies array')
+def mc = settings.providers.gradleProperty('mc').get()
+def loader = settings.providers.gradleProperty('loader').get()
+def offline = gradle.startParameter.offline
+def refresh = gradle.startParameter.refreshDependencies
+def cache = new File(settingsDir, ".gradle/wml-git/$loader/$mc")
+def resolved = []
+def repos = [] as Set
+def ids = [] as Set
+def own = new Properties()
+new File(settingsDir, 'gradle.properties').withInputStream { own.load(it) }
+def gitToken = System.getenv('WML_DEPENDENCY_TOKEN') ?: System.getenv('WML_READ_TOKEN')
+def run = { File cwd, List args, boolean capture, boolean authenticated ->
+    def pb = new ProcessBuilder(args.collect { it.toString() }).directory(cwd)
+    pb.redirectError(ProcessBuilder.Redirect.INHERIT)
+    if (!capture) pb.redirectOutput(ProcessBuilder.Redirect.INHERIT)
+    def env = pb.environment()
+    if (args[0] == 'git') {
+        env.put('GIT_TERMINAL_PROMPT', '0')
+        if (authenticated && gitToken) {
+            def n = (env.get('GIT_CONFIG_COUNT') ?: '0').toInteger()
+            env.put("GIT_CONFIG_KEY_$n".toString(), 'http.https://github.com/.extraheader')
+            env.put("GIT_CONFIG_VALUE_$n".toString(), 'AUTHORIZATION: basic ' +
+                Base64.encoder.encodeToString(("x-access-token:" + gitToken).getBytes(StandardCharsets.UTF_8)))
+            env.put('GIT_CONFIG_COUNT', (n+1).toString())
+        }
+    }
+    def process = pb.start()
+    def output = capture ? process.inputStream.getText('UTF-8').trim() : ''
+    if (process.waitFor() != 0) {
+        throw new GradleException("WML source dependency command failed in $cwd (" + args[0] +
+            "). For private GitHub repositories, configure Git credentials or WML_DEPENDENCY_TOKEN.")
+    }
+    output
+}
+def git = { File cwd, List args, boolean auth = false -> run(cwd, ['git'] + args, true, auth) }
+
+spec.dependencies.each { d ->
+    check(d instanceof Map && !(d.keySet() - ['repository','branch','revision','required','modId']),
+          'unknown dependency field')
+    def repo = d.repository
+    check(repo instanceof String && repo ==~ /[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/ &&
+          repo.split('/').every { it != '.' && it != '..' }, 'repository must be owner/name')
+    check(repos.add(repo.toLowerCase(Locale.ROOT)), "duplicate repository $repo")
+    check(!d.containsKey('required') || d.required instanceof Boolean, 'required must be boolean')
+    check(!d.containsKey('branch') || d.branch instanceof String, 'branch must be a string')
+    check(!d.containsKey('revision') || (d.revision instanceof String && d.revision ==~ /[0-9a-fA-F]{40}/),
+          'revision must be a full Git commit SHA')
+    def branch = d.branch ?: 'main'
+    check(branch ==~ /[A-Za-z0-9][A-Za-z0-9._\/-]*/, 'invalid branch')
+    def required = d.required != false
+    def repoDir = new File(cache, repo.toLowerCase(Locale.ROOT))
+    repoDir.mkdirs()
+    def checkout = new File(repoDir, 'checkout')
+    checkout.mkdirs()
+    FileChannel.open(new File(repoDir, 'resolve.lock').toPath(), StandardOpenOption.CREATE,
+                     StandardOpenOption.WRITE).withCloseable { channel ->
+        channel.lock().withCloseable {
+            def remote = "https://github.com/" + repo + ".git"
+            if (!new File(checkout, '.git').isDirectory()) {
+                check(!offline, "no cached checkout for $repo in offline mode")
+                git(checkout, ['init','--quiet'])
+                git(checkout, ['remote','add','origin',remote])
+            }
+            git(checkout, ['check-ref-format', '--branch', branch])
+            check(git(checkout, ['config','--get','remote.origin.url']) == remote, "unexpected cached remote for $repo")
+            def revision = d.revision?.toLowerCase(Locale.ROOT)
+            def ref = revision ? "refs/wml/revisions/$revision" : "refs/wml/branches/$branch"
+            if (!offline) {
+                def source = revision ?: "refs/heads/$branch"
+                git(checkout, ['fetch','--quiet','--no-tags','--depth=1','origin','+'+source+':'+ref], true)
+            }
+            def commit = git(checkout, ['rev-parse','--verify',ref+'^{commit}'])
+            if (revision) check(commit == revision, "revision mismatch for $repo")
+            git(checkout, ['checkout','--quiet','--detach','--force',commit])
+            def propsFile = new File(checkout, 'gradle.properties')
+            check(propsFile.isFile(), "$repo is not a WML project")
+            def props = new Properties()
+            propsFile.withInputStream { props.load(it) }
+            def id = props.getProperty('mod_id')
+            def version = props.getProperty('mod_version')
+            check(id && id ==~ /[a-z][a-z0-9_]{1,63}/, "invalid mod_id in $repo")
+            check(version && version ==~ /[A-Za-z0-9][A-Za-z0-9_.+-]*/, "invalid mod_version in $repo")
+            check(!d.containsKey('modId') || d.modId == id, "modId mismatch for $repo")
+            check(id != own.getProperty('mod_id') && ids.add(id), "self dependency or duplicate mod ID $id")
+            def targets = new File(checkout, 'wml/targets.json')
+            check(targets.isFile() && new JsonSlurper().parse(targets)[mc] == gradle.wmlTarget,
+                  "$repo has different WML target pins for $mc; synchronize its template first")
+            def nested = new File(checkout, 'wml-dependencies.json')
+            check(!nested.isFile() || new JsonSlurper().parse(nested).dependencies == [],
+                  "$repo declares source dependencies; only direct source dependencies are supported currently")
+            def wrapper = new File(checkout, 'gradle/wrapper/gradle-wrapper.jar')
+            check(wrapper.isFile(), "$repo has no Gradle wrapper")
+            def output = new File(repoDir, "artifacts/$commit")
+            def marker = new File(output, 'complete')
+            def build = new File(checkout, "build/$loader/$mc/wml-export")
+            if (!marker.isFile() || refresh) {
+                marker.delete()
+                def javaExe = new File(System.getProperty('java.home'), 'bin/java' +
+                    (System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('windows') ? '.exe' : ''))
+                def args = [javaExe.absolutePath,'-classpath',wrapper.absolutePath,'org.gradle.wrapper.GradleWrapperMain',
+                            '--no-daemon','--no-configuration-cache','--console=plain',
+                            '-g',gradle.gradleUserHomeDir.absolutePath,"-Pmc=$mc","-Ploader=$loader",
+                            'wmlExportDependency']
+                if (offline) args << '--offline'
+                if (refresh) args << '--refresh-dependencies'
+                println "WML: building $repo @ " + commit.take(12) + " for $loader $mc"
+                run(checkout,args,false,false)
+                ['named','production'].each { kind ->
+                    def jars = new File(build,kind).listFiles()?.findAll { it.isFile() && it.name.endsWith('.jar') } ?: []
+                    check(jars.size() == 1, "expected one $kind exported JAR from $repo")
+                    def dest = new File(output,kind)
+                    dest.mkdirs()
+                    Files.copy(jars[0].toPath(),new File(dest,jars[0].name).toPath(),StandardCopyOption.REPLACE_EXISTING)
+                }
+                marker.text = "$commit\n"
+            }
+            def jar = { kind ->
+                def files = new File(output,kind).listFiles()?.findAll { it.isFile() && it.name.endsWith('.jar') } ?: []
+                check(files.size() == 1, "invalid cached $kind JAR for $repo; remove $output and rebuild")
+                files[0]
+            }
+            resolved << [id:id,version:version,required:required,repository:repo,revision:commit,
+                         named:jar('named'),production:jar('production')]
+            println "WML: $repo @ " + commit.take(12) + " -> $id $version ($loader $mc)"
+        }
+    }
+}
+gradle.ext.wmlGitDependencies = resolved

@@ -16,3 +16,5 @@ if (loader == 'fabric' && target.yarn && !mc.startsWith('1.14')) {
 }
 if (loader == 'quilt' && !target.remap) rootProject.buildFileName = 'wml/quilt-modern.gradle'
 if (loader == 'neoforge' && mc == '1.20.1') rootProject.buildFileName = 'wml/neo-1201.gradle'
+
+if (new File(settingsDir, 'wml-dependencies.json').isFile()) apply from: new File(settingsDir, 'wml/git-dependencies.gradle')

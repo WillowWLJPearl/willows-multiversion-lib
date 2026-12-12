@@ -52,6 +52,7 @@ tasks.register('wmlInfo') {
 }
  
 if (file('mod-config.json').exists()) apply from: 'wml/config/generate.gradle'
+apply from: 'wml/git-dependency-project.gradle'
 def tokens = [mod_id:mod_id, mod_name:mod_name, mod_version:mod_version, mc:mc]
 // Older template copies can still have a handwritten NeoForge initializer.
 def existingNeo = loader == 'neoforge' && !earlyNeo && file('src/neoforge/java/dev/example/NeoMod.java').exists()
@@ -70,7 +71,8 @@ if (!existingNeo && loader in ['forge','quilt','neoforge']) {
         def kind = earlyNeo ? 'forge' : (oldFml ? 'fml' : loader)
         def adapter = file("wml/adapters/$kind")
         def substitutions = [context:wmlOptions.context, registration:wmlOptions.registration,
-                             factory:wmlOptions.factory, mod_version:mod_version, fml:mc == '1.7.10' ? 'cpw.mods.fml' : 'net.minecraftforge.fml', mod_id:mod_id, initializer:findProperty('wml_initializer') ?: 'dev.example.Example']
+                             factory:wmlOptions.factory, mod_version:mod_version, fml:mc == '1.7.10' ? 'cpw.mods.fml' : 'net.minecraftforge.fml', mod_id:mod_id, initializer:findProperty('wml_initializer') ?: 'dev.example.Example',
+                             git_dependencies:wmlGitDependencies.collect { (it.required ? 'required-after:' : 'after:') + it.id }.join(';')]
         def generate = tasks.register('generateWmlEntry', Sync) {
             inputs.properties(substitutions)
             from(new File(adapter, 'java')) { expand(substitutions) }

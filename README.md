@@ -10,7 +10,7 @@ The first milestone is modern Minecraft rendering (using 26.3 as the architectur
 - Extended rendering functionality comparable to Veil only after the base rendering architecture is working.
 - Independently configurable optional behaviour; no forced gameplay changes for dependent mods.
 
-[Willow's Game Overhaul](https://github.com/WillowWLJPearl/multiversion-test-mod) is a separate consumer project for optional backports, forwardports and original reworks. The library does not depend on it. Artifact publishing and downstream dependency integration are not implemented yet.
+[Willow's Game Overhaul](https://github.com/WillowWLJPearl/multiversion-test-mod) is a separate consumer project for optional backports, forwardports and original reworks. The library does not depend on it. Game Overhaul can consume this repository directly through WML GitHub source dependencies, without artifact publishing. The consumer must select a matching target and have Git read access.
 
 ## Build
 
@@ -38,3 +38,5 @@ The upstream `wml/` directory is managed by the sync workflow. Add repository Ac
 Project initialization only. No replacement renderer, Veil-like extension, or cross-version runtime API is implemented yet.
 
 License: GPL-3.0 (see LICENSE).
+
+Run `wmlExportDependency` to export the matching named and production JARs. Downstream builds invoke it automatically.

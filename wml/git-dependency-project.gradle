@@ -1,0 +1,105 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+ext.wmlGitDependencies = gradle.ext.has('wmlGitDependencies') ? gradle.ext.wmlGitDependencies : []
+def deps = wmlGitDependencies
+// Remapped Loom and ModDev legacy translate the production mod.
+// FG7 receives the named development jar; non-remapped loaders need no translation.
+def remap = (loader in ['fabric','quilt'] && gradle.wmlTarget.remap) ||
+            (loader == 'neoforge' && mc == '1.20.1')
+deps.each { d ->
+    dependencies.add(remap ? 'modImplementation' : 'implementation',
+                     files(remap ? d.production : d.named))
+}
+tasks.register('wmlExportDependency') {
+    group = 'build'
+    description = 'Export named and production mod JARs for WML source dependencies'
+    dependsOn 'assemble', 'jar'
+    doLast {
+        def named = tasks.named('jar').get().archiveFile.get().asFile
+        def libs = new File(layout.buildDirectory.get().asFile, 'libs')
+        def candidates = libs.listFiles()?.findAll { f ->
+            f.isFile() && f.name.endsWith('.jar') &&
+                !['-dev.jar','-unobfuscated.jar','-sources.jar','-javadoc.jar'].any { f.name.endsWith(it) }
+        } ?: []
+        if (!named.isFile() || candidates.size() != 1)
+            throw new GradleException("WML export expected a named and one production jar; found $named and $candidates")
+        def export = new File(layout.buildDirectory.get().asFile, 'wml-export')
+        delete export
+        [named:named,production:candidates[0]].each { kind, artifact ->
+            def dest = new File(export,kind)
+            dest.mkdirs()
+            Files.copy(artifact.toPath(),new File(dest,artifact.name).toPath(),StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+}
+if (deps) {
+    tasks.register('wmlDependencyMods', Sync) {
+        group = 'build'
+        description = 'Collect separate production JARs for installation alongside this mod'
+        from deps.collect { it.production }
+        into layout.buildDirectory.dir('dependency-mods')
+    }
+    tasks.named('assemble') { dependsOn 'wmlDependencyMods' }
+    tasks.named('wmlInfo') {
+        doLast { deps.each { println "Git dependency: " + it.id + ' ' + it.version + ' @ ' + it.revision } }
+    }
+    tasks.named('processResources') {
+        inputs.property('wmlGitModDependencies', JsonOutput.toJson(deps.collect { [id:it.id,required:it.required] }))
+        doLast {
+            def root = destinationDir
+            def fabric = new File(root,'fabric.mod.json')
+            def quilt = new File(root,'quilt.mod.json')
+            def fml = new File(root,'mcmod.info')
+            if (fabric.isFile()) {
+                def data = new JsonSlurper().parse(fabric)
+                deps.each { d ->
+                    def key = d.required ? 'depends' : 'suggests'
+                    if (!data[key]) data[key] = [:]
+                    if (!data[key].containsKey(d.id)) data[key][d.id] = '*'
+                }
+                fabric.text = JsonOutput.prettyPrint(JsonOutput.toJson(data)) + '\n'
+            }
+            if (quilt.isFile()) {
+                def data = new JsonSlurper().parse(quilt)
+                if (!data.quilt_loader.depends) data.quilt_loader.depends = []
+                deps.each { d ->
+                    if (!data.quilt_loader.depends.any { it instanceof Map && it.id == d.id }) {
+                        def entry = [id:d.id, versions:'*']
+                        if (!d.required) entry.optional = true
+                        data.quilt_loader.depends << entry
+                    }
+                }
+                quilt.text = JsonOutput.prettyPrint(JsonOutput.toJson(data)) + '\n'
+            }
+            if (fml.isFile()) {
+                def data = new JsonSlurper().parse(fml)
+                def rows = data instanceof List ? data : data.modList
+                def row = rows.find { it.modid == mod_id }
+                if (!row) throw new GradleException("Missing mcmod.info entry for $mod_id")
+                row.requiredMods = ((row.requiredMods ?: []) + deps.findAll { it.required }.collect { it.id }).unique()
+                row.dependencies = ((row.dependencies ?: []) + deps.collect { it.id }).unique()
+                fml.text = JsonOutput.prettyPrint(JsonOutput.toJson(data)) + '\n'
+            }
+            ['META-INF/mods.toml','META-INF/neoforge.mods.toml'].each { path ->
+                def toml = new File(root,path)
+                if (!toml.isFile()) return
+                def modern = path.endsWith('neoforge.mods.toml')
+                deps.each { d ->
+                    def present = toml.text.split(/(?m)^\s*\[\[/).any { section ->
+                        section.startsWith("dependencies.$mod_id]]") &&
+                        (section =~ /(?m)^\s*modId\s*=\s*["']([^"']+)["']/).findAll().any { it[1] == d.id }
+                    }
+                    if (!present) {
+                        def requiredLine = modern ? 'type="' + (d.required ? 'required' : 'optional') + '"' :
+                                                     'mandatory=' + d.required
+                        toml.append('\n[[dependencies.' + mod_id + ']]\nmodId="' + d.id + '"\n' +
+                            requiredLine + '\nversionRange="[0,)"\nordering="AFTER"\nside="BOTH"\n', 'UTF-8')
+                    }
+                }
+            }
+        }
+    }
+}
