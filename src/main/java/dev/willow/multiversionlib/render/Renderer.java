@@ -278,6 +278,25 @@ public final class Renderer {
         return new Image(this, backend.image(width, height, null, true, depth), width, height, true, depth);
     }
 
+    /** Whether the backend implements a GPU-side copy of the active scene color. */
+    public boolean supportsSceneColorCapture() {
+        checkIdle();
+        return backend.supportsSceneColorCapture();
+    }
+
+    /**
+     * Copy the active game draw framebuffer's viewport into an independent color target.
+     * Call between passes, after world rendering and before overlays. The target must
+     * match the viewport dimensions; this API never reads pixels back to the CPU.
+     * Returns false if capture is unavailable or the viewport does not match.
+     */
+    public boolean captureSceneColor(Image target) {
+        checkIdle();
+        Objects.requireNonNull(target).verify(this);
+        if (!target.target) throw new IllegalArgumentException("Expected an off-screen render target");
+        return backend.captureSceneColor(target);
+    }
+
     /** Draw into an off-screen target. Pass null to draw to the game's framebuffer. */
     public void renderPass(Image target, Clear clear, Consumer<Pass> commands) {
         checkIdle();

@@ -19,6 +19,9 @@ interface Backend {
     Handle image(int width, int height, ByteBuffer pixels, boolean target, boolean depth);
     void pass(Renderer.Image target, Renderer.Clear clear, BiConsumer<Boolean, Draw> commands);
 
+    default boolean supportsSceneColorCapture() { return false; }
+    default boolean captureSceneColor(Renderer.Image target) { return false; }
+
     static Backend open() {
         try {
             Class<?> adapter = Class.forName("dev.willow.multiversionlib.render.NativeBackend");

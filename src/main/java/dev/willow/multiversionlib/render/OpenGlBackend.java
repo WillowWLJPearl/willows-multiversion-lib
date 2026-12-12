@@ -196,6 +196,40 @@ final class OpenGlBackend implements Backend {
         }
     }
 
+    @Override public boolean supportsSceneColorCapture() { return true; }
+
+    @Override public boolean captureSceneColor(Renderer.Image target) {
+        IntBuffer viewport = Renderer.allocate(64).asIntBuffer();
+        LwjglCalls.invoke(LwjglCalls.INTEGER, GL_VIEWPORT, viewport);
+        int x = viewport.get(0), y = viewport.get(1);
+        int width = viewport.get(2), height = viewport.get(3);
+        if (width != target.width || height != target.height || width <= 0 || height <= 0) return false;
+        int previousDraw = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
+        int previousRead = glGetInteger(GL_READ_FRAMEBUFFER_BINDING);
+        int destination = ((Image) target.handle).framebuffer;
+        if (previousDraw == destination) return false;
+        boolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+        int sourceReadBuffer = -1;
+        try {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, previousDraw);
+            sourceReadBuffer = glGetInteger(GL_READ_BUFFER);
+            // The currently selected draw attachment is the scene's source.
+            glReadBuffer(previousDraw == 0 ? glGetInteger(GL_DRAW_BUFFER) : glGetInteger(GL_DRAW_BUFFER0));
+            if (glGetInteger(GL_READ_BUFFER) == GL_NONE ||
+                    glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return false;
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, destination);
+            glDisable(GL_SCISSOR_TEST);
+            glBlitFramebuffer(x, y, x + width, y + height, 0, 0, width, height,
+                    GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            return true;
+        } finally {
+            if (sourceReadBuffer != -1) glReadBuffer(sourceReadBuffer);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, previousRead);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previousDraw);
+            toggle(GL_SCISSOR_TEST, scissor);
+        }
+    }
+
     @Override public void pass(Renderer.Image target, Renderer.Clear clear, BiConsumer<Boolean, Draw> commands) {
         State state = new State();
         int vao = glGenVertexArrays();

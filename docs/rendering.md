@@ -95,3 +95,7 @@ Add `-Dwml.legacyTessellator=true` to the client JVM arguments. In development, 
 ## Current coverage
 
 The API supports a single color attachment, optional depth, indexed or non-indexed geometry, alpha and additive blending, and sampling from previous passes. RenderPearl routing uses Minecraft's selectable GPU device. Replacing vanilla world rendering, routing all historical APIs, and exposing compute, multiple render targets, and order-independent transparency are separate milestones.
+
+## Scene color capture (experimental)
+
+Between world rendering and GUI/hand rendering, use a viewport-sized color-only WML target and call `renderer.captureSceneColor(target)`. On success, bind that target as a sampler in a separate pass drawing to the game framebuffer. Resize the target whenever the viewport changes. No CPU readback is used. Check `supportsSceneColorCapture()` before allocating; the RenderPearl backend currently returns false. This copies color only, not scene depth, and assumes a single active color draw attachment. It does not register world render events.
