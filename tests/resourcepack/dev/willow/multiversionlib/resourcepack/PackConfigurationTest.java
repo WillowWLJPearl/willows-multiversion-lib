@@ -38,7 +38,27 @@ public final class PackConfigurationTest {
             PackConfiguration reloaded=PackConfiguration.load(json(metadata),file);
             check(reloaded.snapshot().equals(config.snapshot()),"settings persist");
             check(reloaded.allows("assets/minecraft/textures/blocks/stone.png"),"unmatched files remain available");
-            System.out.println("PASS: parent/child gating, JSON keys, animation metadata, persistence and ordinary packs");
-        }finally{Files.deleteIfExists(file);Files.deleteIfExists(root);}
+            Path folder=root.resolve("resourcepacks/smoke-folder");
+            Files.createDirectories(folder);
+            Files.copy(json(metadata),folder.resolve("pack.mcmeta"));
+            PackConfiguration direct=NativePackConfiguration.discover("file/smoke-folder",root);
+            check(direct!=null,"folder pack discovered without game hooks");
+            check(direct==NativePackConfiguration.discover("smoke-folder",root),"file ID aliases share state");
+            Path zip=root.resolve("resourcepacks/smoke.zip");
+            try(java.util.zip.ZipOutputStream archive=new java.util.zip.ZipOutputStream(Files.newOutputStream(zip))){
+                archive.putNextEntry(new java.util.zip.ZipEntry("pack.mcmeta"));
+                archive.write(metadata.getBytes(StandardCharsets.UTF_8));archive.closeEntry();
+            }
+            check(NativePackConfiguration.discover("file/smoke.zip",root)!=null,"ZIP metadata discovered without game hooks");
+            NativePackConfiguration.register("builtin/programmer_art",metadata.getBytes(StandardCharsets.UTF_8),Collections.emptyMap());
+            PackConfiguration nativePack=NativePackConfiguration.discover("programmer_art",root);
+            check(nativePack!=null,"native metadata discovered without game hooks");
+            check(nativePack==NativePackConfiguration.discover("minecraft:programmer_art",root),"native aliases share settings");
+            System.out.println("PASS: parent/child gating, JSON keys, animation metadata, persistence, folder/ZIP/native discovery and ordinary packs");
+        }finally{
+            try(java.util.stream.Stream<Path> paths=Files.walk(root)){
+                for(Path path:(Iterable<Path>)paths.sorted(Comparator.reverseOrder())::iterator)Files.deleteIfExists(path);
+            }
+        }
     }
 }

@@ -1,0 +1,82 @@
+name: Configurable resource pack verification
+on:
+  push:
+    paths:
+      - 'features/configurable_packs*/**'
+      - 'src/main/java/dev/willow/multiversionlib/resourcepack/**'
+      - 'tests/resourcepack/**'
+      - '.github/workflows/resource-packs.yml'
+  workflow_dispatch:
+    inputs:
+      full_matrix:
+        description: Compile and run common resource-pack tests on every published target
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  targets:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: matrix
+        env:
+          FULL: ${{ inputs.full_matrix }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          from pathlib import Path
+          targets=json.loads(Path('wml/targets.json').read_text())
+          rows=[]
+          for mc, target in targets.items():
+              for loader in ('fabric','forge','quilt','neoforge'):
+                  if loader not in target: continue
+                  smoke=mc=='1.16.5' and loader in ('fabric','forge','quilt')
+                  if os.environ.get('FULL')!='true' and not smoke: continue
+                  rows.append(dict(mc=mc,loader=loader,java=target['java'],smoke=smoke))
+          print('matrix='+json.dumps({'include':rows},separators=(',',':')))
+          PY
+  verify:
+    needs: targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            8
+            17
+            21
+            25
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile and test shared configuration logic
+        run: ./gradlew -Pmc=${{ matrix.mc }} -Ploader=${{ matrix.loader }} packConfigurationTest build
+      - name: Run actual game client and exercise pack gear and filtering
+        if: matrix.smoke
+        env:
+          WML_PACK_SMOKE: '1'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri libglx-mesa0 libopenal1
+          set -o pipefail
+          timeout 12m xvfb-run -a ./gradlew -Pmc=${{ matrix.mc }} -Ploader=${{ matrix.loader }} runClient 2>&1 | tee "$RUNNER_TEMP/pack-client.log"
+          grep -Fx WML_PACK_CLIENT_SMOKE_PASS "$RUNNER_TEMP/pack-client.log"
+          ! grep -F WML_PACK_CLIENT_SMOKE_FAIL "$RUNNER_TEMP/pack-client.log"
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.smoke
+        with:
+          name: pack-smoke-${{ matrix.loader }}-${{ matrix.mc }}
+          path: |
+            ${{ runner.temp }}/pack-client.log
+            run/**/logs/latest.log
+            run/**/crash-reports/*.txt
+          if-no-files-found: warn
