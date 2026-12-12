@@ -57,6 +57,7 @@ public final class ModernPackHooks{
             try(InputStream in=metadata){cfg=NativePackConfiguration.resolve(id,in,mc.gameDirectory.toPath());}
         }catch(Exception e){LOG.warning("[WML] Invalid configurable metadata for "+id+": "+e);return original;}
         if(cfg==null)return original;
+        PackClientSmoke116.packWrapped(id);
         Map<String,byte[]> overlays=extension==null?Collections.emptyMap():extension.assets;
         return (PackResources)Proxy.newProxyInstance(PackResources.class.getClassLoader(),new Class<?>[]{PackResources.class},(self,method,args)->{
             int count=args==null?0:args.length;

@@ -20,6 +20,7 @@ public abstract class ModernGearMixin{
         wml$left=x;wml$top=y;wml$visible=hovered;
         if(!hovered)return;
         if(mx<x||mx>=x+32||my<y||my>=y+32||ModernPackHooks.config(wml$packId())==null)return;
+        PackClientSmoke116.gearDrawn(wml$packId());
         int gx=x+19,gy=y+1,c=mx>=gx&&my<gy+13?0xFFFFFFFF:0xFFBBBBBB;
         GuiComponent.fill(g,gx,gy,gx+13,gy+13,0xE0202020);
         GuiComponent.fill(g,gx+4,gy+2,gx+9,gy+11,c);GuiComponent.fill(g,gx+2,gy+4,gx+11,gy+9,c);
