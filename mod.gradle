@@ -64,6 +64,8 @@ if (wmlOptions.features.contains('configurable_packs_116')) {
             'com.mojang.blaze3d.vertex.PoseStack': 'com.mojang.blaze3d.matrix.MatrixStack',
             'net.minecraft.client.gui.GuiComponent': 'net.minecraft.client.gui.AbstractGui',
             'net.minecraft.client.gui.screens.Screen': 'net.minecraft.client.gui.screen.Screen',
+            'net.minecraft.client.gui.screens.OptionsScreen': 'net.minecraft.client.gui.screen.OptionsScreen',
+            'net.minecraft.client.gui.components.Button': 'net.minecraft.client.gui.widget.button.Button',
             'net.minecraft.client.gui.screens.TitleScreen': 'net.minecraft.client.gui.screen.MainMenuScreen',
             'net.minecraft.client.gui.screens.packs.PackSelectionScreen': 'net.minecraft.client.gui.screen.PackScreen',
             'net.minecraft.client.gui.screens.packs.TransferableSelectionList': 'net.minecraft.client.gui.widget.list.ResourcePackList',
@@ -117,7 +119,10 @@ if (wmlOptions.features.any { it in ['configurable_packs_legacy_fabric','configu
     if (loader == 'quilt') {
         repositories { maven { url = 'https://maven.fabricmc.net/' } }
         // Quilt is resolved as a JAR by WML. Its installer provides this Mixin version at runtime.
-        dependencies { compileOnly 'net.fabricmc:sponge-mixin:0.17.4+mixin.0.8.7' }
+        dependencies {
+            compileOnly 'net.fabricmc:sponge-mixin:0.17.4+mixin.0.8.7'
+            runtimeOnly 'net.fabricmc:sponge-mixin:0.17.4+mixin.0.8.7'
+        }
     }
     if (loader == 'forge') {
         tasks.named('jar', Jar) { manifest.attributes('MixinConfigs': config) }

@@ -1,8 +1,8 @@
 package dev.willow.multiversionlib.resourcepack;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.util.text.ITextComponent;
 import java.util.*;
 
 public final class ModernPackScreen extends Screen{
@@ -13,7 +13,7 @@ public final class ModernPackScreen extends Screen{
     private int page,rows;
     private String error;
     public ModernPackScreen(Screen parent,String id,PackConfiguration config){
-        super(new net.minecraft.network.chat.TextComponent("Configure resource pack"));
+        super(new net.minecraft.util.text.StringTextComponent("Configure resource pack"));
         this.parent=parent;this.id=id;this.config=config;draft=config.snapshot();
     }
     private int panelWidth(){return Math.min(width-20,320);}

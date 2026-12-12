@@ -6,6 +6,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.packs.PackSelectionScreen;
 import net.minecraft.client.gui.screens.packs.PackSelectionModel;
+import net.minecraft.client.gui.screens.OptionsScreen;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.TranslatableComponent;
 import java.lang.reflect.Constructor;
 import java.util.function.*;
@@ -89,28 +91,21 @@ public final class PackClientSmoke116 {
             client.stop();
         }
     }
-    // 1.16/1.16.1 used a model factory; 1.16.2+ accepts the repository.
+    // Open through the vanilla options button. Early 1.16 has an abstract
+    // pack screen with an anonymous concrete implementation.
     private static Screen createPackScreen(Minecraft client, File directory)throws Exception{
-        Object repository=client.getResourcePackRepository();
-        for(Constructor<?> ctor:PackSelectionScreen.class.getConstructors()){
-            Class<?>[] types=ctor.getParameterTypes();
-            if(types.length==5&&types[1].isInstance(repository))
-                return (Screen)ctor.newInstance(client.screen,repository,(Consumer<Object>)r->{},directory,new TextComponent("WML smoke"));
-            if(types.length==4&&Function.class.isAssignableFrom(types[2])){
-                Function<Runnable,Object> factory=update->{
-                    try{
-                        for(Constructor<?> model:PackSelectionModel.class.getConstructors()){
-                            Class<?>[] p=model.getParameterTypes();
-                            if(p.length==4&&p[2].isInstance(repository))
-                                return model.newInstance(update,(BiConsumer<Object,Object>)(pack,textures)->{},repository,(Consumer<Object>)r->{});
-                        }
-                        throw new IllegalStateException("No early pack model constructor");
-                    }catch(ReflectiveOperationException e){throw new IllegalStateException(e);}
-                };
-                return (Screen)ctor.newInstance(client.screen,new TranslatableComponent("options.resourcepack"),factory,directory);
+        OptionsScreen options=new OptionsScreen(client.screen,client.options);
+        client.setScreen(options);
+        String label=new TranslatableComponent("options.resourcepack").getString();
+        for(Object widget:options.children())if(widget instanceof Button){
+            Button button=(Button)widget;
+            if(label.equals(button.getMessage().getString())){
+                button.onPress();
+                if(client.screen instanceof PackSelectionScreen)return client.screen;
+                throw new IllegalStateException("Resource packs button did not open pack screen");
             }
         }
-        throw new IllegalStateException("No supported pack screen constructor");
+        throw new IllegalStateException("Resource packs button not found");
     }
     private static void require(boolean value,String name){if(!value)throw new AssertionError(name);}
 }

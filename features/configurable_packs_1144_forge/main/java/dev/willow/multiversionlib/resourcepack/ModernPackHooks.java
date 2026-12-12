@@ -6,9 +6,9 @@ import java.util.*;
 import java.util.function.Predicate;
 import java.util.logging.Logger;
 import net.minecraft.client.Minecraft;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.*;
-import net.minecraft.server.packs.repository.UnopenedPack;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.resources.*;
+import net.minecraft.resources.ResourcePackInfo;
 
 public final class ModernPackHooks{
     private static final Logger LOG=Logger.getLogger("willowsmultiversionlib");
@@ -19,30 +19,30 @@ public final class ModernPackHooks{
         try{
             PackConfiguration direct=NativePackConfiguration.discover(id,dev.willow.multiversionlib.ClientRuntime.gameDirectory());
             if(direct!=null)return direct;
-        }catch(IOException|RuntimeException e){LOG.warning("[WML] Pack discovery failed for "+id+": "+e);}
+        }catch(IOException|RuntimeException e){LOG.warning("[WML] IResourcePack discovery failed for "+id+": "+e);}
         if(id==null)return null;
         PackConfiguration cfg=NativePackConfiguration.existing(id);if(cfg!=null)return cfg;
-        UnopenedPack pack=Minecraft.getInstance().getResourcePackRepository().getPack(id);
+        ResourcePackInfo pack=Minecraft.getInstance().getResourcePackRepository().getPack(id);
         if(pack==null)return null;
-        try(Pack original=pack.open()){
+        try(IResourcePack original=pack.open()){
             try(InputStream in=NativePackConfiguration.extension(id)==null?original.getRootResource("pack.mcmeta"):null){
                 cfg=NativePackConfiguration.resolve(id,in,dev.willow.multiversionlib.ClientRuntime.gameDirectory());
             }
             if(cfg==null)NONCONFIGURABLE.add(id);return cfg;
-        }catch(Exception e){LOG.warning("[WML] Pack inspection failed for "+id+": "+e);return null;}
+        }catch(Exception e){LOG.warning("[WML] IResourcePack inspection failed for "+id+": "+e);return null;}
     }
     public static String entryId(Object row){
         try {
             for(Class<?> type=row.getClass();type!=null;type=type.getSuperclass())
-                for(Field field:type.getDeclaredFields())if(UnopenedPack.class.isAssignableFrom(field.getType())){
+                for(Field field:type.getDeclaredFields())if(ResourcePackInfo.class.isAssignableFrom(field.getType())){
                     field.setAccessible(true);
-                    UnopenedPack pack=(UnopenedPack)field.get(row);
+                    ResourcePackInfo pack=(ResourcePackInfo)field.get(row);
                     if(pack!=null)return pack.getId();
                 }
         }catch(ReflectiveOperationException|RuntimeException e){LOG.warning("[WML] Cannot identify pack row: "+e);}
         return null;
     }
-    public static Pack wrap(String id,Pack original){
+    public static IResourcePack wrap(String id,IResourcePack original){
         if(original==null)return null;
         Minecraft mc=Minecraft.getInstance();if(mc==null)return original;
         NativePackConfiguration.Extension extension=NativePackConfiguration.extension(id);
@@ -54,18 +54,18 @@ public final class ModernPackHooks{
         }catch(Exception e){LOG.warning("[WML] Invalid configurable metadata for "+id+": "+e);return original;}
         if(cfg==null)return original;
         Map<String,byte[]> overlays=extension==null?Collections.emptyMap():extension.assets;
-        return (Pack)Proxy.newProxyInstance(Pack.class.getClassLoader(),new Class<?>[]{Pack.class},(self,method,args)->{
+        return (IResourcePack)Proxy.newProxyInstance(IResourcePack.class.getClassLoader(),new Class<?>[]{IResourcePack.class},(self,method,args)->{
             int count=args==null?0:args.length;
-            if(count==2&&args[0]==PackType.CLIENT_RESOURCES&&args[1] instanceof ResourceLocation){
+            if(count==2&&args[0]==ResourcePackType.CLIENT_RESOURCES&&args[1] instanceof ResourceLocation){
                 ResourceLocation resource=(ResourceLocation)args[1];String path=path(resource);
-                if(method.getReturnType()==boolean.class)return cfg.allows(path)&&(overlays.containsKey(path)||original.hasResource(PackType.CLIENT_RESOURCES,resource));
+                if(method.getReturnType()==boolean.class)return cfg.allows(path)&&(overlays.containsKey(path)||original.hasResource(ResourcePackType.CLIENT_RESOURCES,resource));
                 if(method.getReturnType()==InputStream.class){
                     if(!cfg.allows(path))throw new FileNotFoundException(path);
-                    InputStream input=overlays.containsKey(path)?new ByteArrayInputStream(overlays.get(path)):original.getResource(PackType.CLIENT_RESOURCES,resource);
+                    InputStream input=overlays.containsKey(path)?new ByteArrayInputStream(overlays.get(path)):original.getResource(ResourcePackType.CLIENT_RESOURCES,resource);
                     return cfg.filterJson(path,input);
                 }
             }
-            if((count==4||count==5)&&args[0]==PackType.CLIENT_RESOURCES&&Collection.class.isAssignableFrom(method.getReturnType())){
+            if((count==4||count==5)&&args[0]==ResourcePackType.CLIENT_RESOURCES&&Collection.class.isAssignableFrom(method.getReturnType())){
                 Set<ResourceLocation> result=new LinkedHashSet<>();
                 @SuppressWarnings("unchecked") Collection<ResourceLocation> originalEntries=(Collection<ResourceLocation>)invoke(original,method,args);
                 for(ResourceLocation resource:originalEntries)if(cfg.allows(path(resource)))result.add(resource);
@@ -84,8 +84,8 @@ public final class ModernPackHooks{
                 }
                 return result;
             }
-            if(count==1&&args[0]==PackType.CLIENT_RESOURCES&&Set.class.isAssignableFrom(method.getReturnType())){
-                Set<String> namespaces=new HashSet<>(original.getNamespaces(PackType.CLIENT_RESOURCES));
+            if(count==1&&args[0]==ResourcePackType.CLIENT_RESOURCES&&Set.class.isAssignableFrom(method.getReturnType())){
+                Set<String> namespaces=new HashSet<>(original.getNamespaces(ResourcePackType.CLIENT_RESOURCES));
                 for(String path:overlays.keySet())if(path.startsWith("assets/"))namespaces.add(path.split("/",3)[1]);return namespaces;
             }
             return invoke(original,method,args);
