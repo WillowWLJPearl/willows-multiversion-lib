@@ -56,6 +56,11 @@ tasks.named('check') { dependsOn packTest }
 // Modern native and local pack adapter, using the unobfuscated 26.x client API.
 if (wmlOptions.features.any { it in ['configurable_packs_26','configurable_packs_262','configurable_packs_116','configurable_packs_119','configurable_packs_1193','configurable_packs_1194','configurable_packs_120','configurable_packs_121','configurable_packs_1219','configurable_packs_12111'] }) {
     def config = 'wml.configurable-packs.mixins.json'
+    if (loader == 'quilt') {
+        repositories { maven { url = 'https://maven.fabricmc.net/' } }
+        // Quilt is resolved as a JAR by WML. Its installer provides this Mixin version at runtime.
+        dependencies { compileOnly 'net.fabricmc:sponge-mixin:0.17.4+mixin.0.8.7' }
+    }
     if (loader == 'forge') {
         tasks.named('jar', Jar) { manifest.attributes('MixinConfigs': config) }
         minecraft.runs.configureEach { args "--mixin.config=${config}" }
