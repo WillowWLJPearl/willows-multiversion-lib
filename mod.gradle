@@ -53,13 +53,76 @@ def packTest = tasks.register('packConfigurationTest', JavaExec) {
 }
 tasks.named('check') { dependsOn packTest }
 
+
+// Forge 1.16 uses official member names but MCP class names. Keep the
+// implementation shared and generate an explicit Forge-only class-name
+// adapter; never compile both namespaces for the same target.
+if (wmlOptions.features.contains('configurable_packs_116')) {
+    def packSources = file('features/configurable_packs_116/shared/java')
+    if (loader == 'forge' && wmlOptions.compare(mc, '1.17') < 0) {
+        def classNames = [
+            'com.mojang.blaze3d.vertex.PoseStack': 'com.mojang.blaze3d.matrix.MatrixStack',
+            'net.minecraft.client.gui.GuiComponent': 'net.minecraft.client.gui.AbstractGui',
+            'net.minecraft.client.gui.screens.Screen': 'net.minecraft.client.gui.screen.Screen',
+            'net.minecraft.client.gui.screens.OptionsScreen': 'net.minecraft.client.gui.screen.OptionsScreen',
+            'net.minecraft.client.gui.components.Button': 'net.minecraft.client.gui.widget.button.Button',
+            'net.minecraft.client.gui.screens.TitleScreen': 'net.minecraft.client.gui.screen.MainMenuScreen',
+            'net.minecraft.client.gui.screens.packs.PackSelectionScreen': 'net.minecraft.client.gui.screen.PackScreen',
+            'net.minecraft.client.gui.screens.packs.TransferableSelectionList': 'net.minecraft.client.gui.widget.list.ResourcePackList',
+            'net.minecraft.client.gui.screens.packs.PackSelectionModel.Entry': 'net.minecraft.client.gui.screen.PackLoadingManager.IPack',
+            'net.minecraft.client.gui.screens.packs.PackSelectionModel': 'net.minecraft.client.gui.screen.PackLoadingManager',
+            'net.minecraft.network.chat.Component': 'net.minecraft.util.text.ITextComponent',
+            'net.minecraft.network.chat.TextComponent': 'net.minecraft.util.text.StringTextComponent',
+            'net.minecraft.network.chat.TranslatableComponent': 'net.minecraft.util.text.TranslationTextComponent',
+            'net.minecraft.resources.ResourceLocation': 'net.minecraft.util.ResourceLocation',
+            'net.minecraft.server.packs.repository.Pack': 'net.minecraft.resources.ResourcePackInfo',
+            'net.minecraft.server.packs.PackResources': 'net.minecraft.resources.IResourcePack',
+            'net.minecraft.server.packs.PackType': 'net.minecraft.resources.ResourcePackType',
+            'net.minecraft.server.packs.*': 'net.minecraft.resources.*'
+        ]
+        def simpleNames = [
+            'PoseStack': 'MatrixStack', 'GuiComponent': 'AbstractGui',
+            'TitleScreen': 'MainMenuScreen', 'PackSelectionScreen': 'PackScreen',
+            'TransferableSelectionList': 'ResourcePackList', 'PackEntry': 'ResourcePackEntry',
+            'PackSelectionModel': 'PackLoadingManager',
+            'Component': 'ITextComponent', 'TextComponent': 'StringTextComponent',
+            'TranslatableComponent': 'TranslationTextComponent',
+            'PackResources': 'IResourcePack', 'PackType': 'ResourcePackType',
+            'Pack': 'ResourcePackInfo'
+        ]
+        def mapped = tasks.register('generateForge116PackAdapter', Sync) {
+            inputs.property('classNames', classNames)
+            inputs.property('simpleNames', simpleNames)
+            from(packSources) {
+                include '**/*.java'
+                filteringCharset = 'UTF-8'
+                filter { String line ->
+                    classNames.each { a, b -> line = line.replace(a, b) }
+                    simpleNames.each { a, b ->
+                        line = line.replaceAll('\\b' + a + '\\b', b)
+                    }
+                    line
+                }
+            }
+            into(layout.buildDirectory.dir('generated/forge116-pack-adapter'))
+        }
+        sourceSets.main.java.srcDir(mapped)
+        tasks.named('compileJava') { dependsOn mapped }
+    } else {
+        sourceSets.main.java.srcDir(packSources)
+    }
+}
+
 // Modern native and local pack adapter, using the unobfuscated 26.x client API.
 if (wmlOptions.features.any { it in ['configurable_packs_legacy_fabric','configurable_packs_113_fabric','configurable_packs_1140_yarn','configurable_packs_114_yarn','configurable_packs_1144','configurable_packs_26','configurable_packs_262','configurable_packs_116','configurable_packs_119','configurable_packs_1193','configurable_packs_1194','configurable_packs_120','configurable_packs_121','configurable_packs_1219','configurable_packs_12111'] }) {
     def config = 'wml.configurable-packs.mixins.json'
     if (loader == 'quilt') {
         repositories { maven { url = 'https://maven.fabricmc.net/' } }
         // Quilt is resolved as a JAR by WML. Its installer provides this Mixin version at runtime.
-        dependencies { compileOnly 'net.fabricmc:sponge-mixin:0.17.4+mixin.0.8.7' }
+        dependencies {
+            compileOnly 'net.fabricmc:sponge-mixin:0.17.4+mixin.0.8.7'
+            runtimeOnly 'net.fabricmc:sponge-mixin:0.17.4+mixin.0.8.7'
+        }
     }
     if (loader == 'forge') {
         tasks.named('jar', Jar) { manifest.attributes('MixinConfigs': config) }

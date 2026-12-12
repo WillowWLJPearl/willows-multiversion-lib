@@ -6,6 +6,9 @@ on:
       - 'src/main/java/dev/willow/multiversionlib/resourcepack/**'
       - 'tests/resourcepack/**'
       - '.github/workflows/resource-packs.yml'
+      - 'mod.gradle'
+      - 'wml/targets.json'
+      - 'wml/quilt.gradle'
   workflow_dispatch:
     inputs:
       full_matrix:
@@ -34,7 +37,7 @@ jobs:
               for loader in ('fabric','forge','quilt','neoforge'):
                   if loader not in target: continue
                   smoke=mc.startswith(('1.16','1.17','1.18'))
-                  if os.environ.get('FULL')!='true' and not (smoke and mc in ('1.16','1.16.5')): continue
+                  if os.environ.get('FULL')!='true' and not mc.startswith(('1.15','1.16')): continue
                   rows.append(dict(mc=mc,loader=loader,java=target['java'],smoke=smoke))
           print('matrix='+json.dumps({'include':rows},separators=(',',':')))
           PY
@@ -53,6 +56,7 @@ jobs:
           distribution: temurin
           java-version: |
             8
+            16
             17
             21
             25
@@ -69,7 +73,18 @@ jobs:
           sudo apt-get install -y xvfb xauth libgl1-mesa-dri libglx-mesa0 libopenal1
           set -o pipefail
           timeout 12m xvfb-run -a ./gradlew -Pmc=${{ matrix.mc }} -Ploader=${{ matrix.loader }} runClient 2>&1 | tee "$RUNNER_TEMP/pack-client.log"
-          grep -Fx WML_PACK_CLIENT_SMOKE_PASS "$RUNNER_TEMP/pack-client.log"
+          grep -E 'WML_PACK_CLIENT_SMOKE_PASS "$RUNNER_TEMP/pack-client.log"
+          ! grep -F WML_PACK_CLIENT_SMOKE_FAIL "$RUNNER_TEMP/pack-client.log"
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.smoke
+        with:
+          name: pack-smoke-${{ matrix.loader }}-${{ matrix.mc }}
+          path: |
+            ${{ runner.temp }}/pack-client.log
+            run/**/logs/latest.log
+            run/**/crash-reports/*.txt
+          if-no-files-found: warn
+ "$RUNNER_TEMP/pack-client.log"
           ! grep -F WML_PACK_CLIENT_SMOKE_FAIL "$RUNNER_TEMP/pack-client.log"
       - uses: actions/upload-artifact@v4
         if: always() && matrix.smoke

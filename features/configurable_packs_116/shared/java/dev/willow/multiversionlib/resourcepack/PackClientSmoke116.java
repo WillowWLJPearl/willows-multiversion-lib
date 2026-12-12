@@ -5,6 +5,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.packs.PackSelectionScreen;
+import net.minecraft.client.gui.screens.packs.PackSelectionModel;
+import net.minecraft.client.gui.screens.OptionsScreen;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.network.chat.TranslatableComponent;
+import java.lang.reflect.Constructor;
+import java.util.function.*;
 import net.minecraft.client.gui.screens.packs.TransferableSelectionList;
 import net.minecraft.network.chat.TextComponent;
 import net.minecraft.resources.ResourceLocation;
@@ -51,7 +57,7 @@ public final class PackClientSmoke116 {
                     require(input.read()=='t',"enabled resource readable");
                 }
             }
-            Screen screen=new PackSelectionScreen(client.screen,client.getResourcePackRepository(),r->{},game.resolve("resourcepacks").toFile(),new TextComponent("WML smoke"));
+            Screen screen=createPackScreen(client,game.resolve("resourcepacks").toFile());
             client.setScreen(screen);
             TransferableSelectionList.PackEntry row=null;
             for(Field field:PackSelectionScreen.class.getDeclaredFields()){
@@ -84,6 +90,22 @@ public final class PackClientSmoke116 {
             failure.printStackTrace();System.err.println("WML_PACK_CLIENT_SMOKE_FAIL");System.err.flush();
             client.stop();
         }
+    }
+    // Open through the vanilla options button. Early 1.16 has an abstract
+    // pack screen with an anonymous concrete implementation.
+    private static Screen createPackScreen(Minecraft client, File directory)throws Exception{
+        OptionsScreen options=new OptionsScreen(client.screen,client.options);
+        client.setScreen(options);
+        String label=new TranslatableComponent("options.resourcepack").getString();
+        for(Object widget:options.children())if(widget instanceof Button){
+            Button button=(Button)widget;
+            if(label.equals(button.getMessage().getString())){
+                button.onPress();
+                if(client.screen instanceof PackSelectionScreen)return client.screen;
+                throw new IllegalStateException("Resource packs button did not open pack screen");
+            }
+        }
+        throw new IllegalStateException("Resource packs button not found");
     }
     private static void require(boolean value,String name){if(!value)throw new AssertionError(name);}
 }
