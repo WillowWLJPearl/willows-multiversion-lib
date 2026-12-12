@@ -285,10 +285,11 @@ public final class Renderer {
     }
 
     /**
-     * Copy the active game draw framebuffer's viewport into an independent color target.
+     * Copy the game scene into an independent color target. RenderPearl uses the main target,
+     * while legacy OpenGL uses the bound draw framebuffer's viewport.
      * Call between passes, after world rendering and before overlays. The target must
      * match the viewport dimensions; this API never reads pixels back to the CPU.
-     * Returns false if capture is unavailable or the viewport does not match.
+     * Returns false if capture is unavailable or the dimensions do not match.
      */
     public boolean captureSceneColor(Image target) {
         checkIdle();
@@ -297,7 +298,7 @@ public final class Renderer {
         return backend.captureSceneColor(target);
     }
 
-    /** GPU-only depth snapshots; currently ordinary OpenGL window depth (near=0, far=1). */
+    /** Whether the backend implements GPU-side capture of scene depth. */
     public boolean supportsSceneDepthCapture() {
         checkIdle();
         return backend.supportsSceneDepthCapture();
@@ -310,7 +311,11 @@ public final class Renderer {
         return new Image(this, backend.depthSnapshot(width, height), width, height, false, true);
     }
 
-    /** Capture the active viewport's depth between passes. No CPU readback. */
+    /**
+     * Capture the game scene's depth between passes without CPU readback.
+     * The sampled texture stores the source window depth unchanged. RenderPearl's
+     * main target uses reversed depth (near=1, far=0).
+     */
     public boolean captureSceneDepth(Image snapshot) {
         checkIdle();
         Objects.requireNonNull(snapshot).verify(this);

@@ -101,3 +101,16 @@ The API supports a single color attachment, optional depth, indexed or non-index
 Between world rendering and GUI/hand rendering, use a viewport-sized color-only WML target and call `renderer.captureSceneColor(target)`. On success, bind that target as a sampler in a separate pass drawing to the game framebuffer. Resize the target whenever the viewport changes. No CPU readback is used. Check `supportsSceneColorCapture()` before allocating; the RenderPearl backend currently returns false. This copies color only, not scene depth, and assumes a single active color draw attachment. It does not register world render events.
 
 Scene depth snapshots: use `supportsSceneDepthCapture()`, `createDepthSnapshot(width,height)` and `captureSceneDepth(snapshot)` between passes. Bind the snapshot as a nearest-filtered sampler. The current backend is single-sampled ordinary OpenGL depth only; RenderPearl is not implemented. Reconstruct view-space distance using the matching world projection matrix, not a hardcoded far plane. Close snapshots on the render thread.
+
+## Scene capture
+
+Between render passes, use `captureSceneColor` with a matching off-screen color target and
+`captureSceneDepth` with a snapshot from `createDepthSnapshot`. The color and depth can then
+be sampled in a later shader pass. RenderPearl 26.3 and 26.4 copy from Minecraft's main target.
+Older OpenGL targets copy from the active draw viewport. Capture returns false when the
+source is unavailable or the dimensions differ. Recreate snapshots after a resize.
+
+The depth texture contains the source window depth. Minecraft's RenderPearl main target
+uses reversed depth, with 1 near the camera and 0 at the far boundary. When reconstructing
+clip depth from a snapshot in a RenderPearl shader, use `RENDERPEARL_IS_ZERO_TO_ONE`
+to select the clip-space convention and use the projection matrix from the same frame.
