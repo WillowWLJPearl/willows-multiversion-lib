@@ -10,7 +10,19 @@ import java.util.*;
 public final class PackConfigurationTest {
     private static InputStream json(String text){return new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8));}
     private static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
+    public static final class PublicGuiEvent {
+        public final Object gui;
+        public PublicGuiEvent(Object gui){this.gui=gui;}
+    }
+    public static final class GetterGuiEvent {
+        private final Object gui;
+        public GetterGuiEvent(Object gui){this.gui=gui;}
+        public Object getGui(){return gui;}
+    }
     public static void main(String[] args)throws Exception{
+        Object screen=new Object();
+        check(LegacyGuiEventAccess.screen(new PublicGuiEvent(screen),PublicGuiEvent.class)==screen,"Forge 1.7/1.8 public gui field");
+        check(LegacyGuiEventAccess.screen(new GetterGuiEvent(screen),GetterGuiEvent.class)==screen,"Forge 1.10 private gui field with getter");
         Path root=Files.createTempDirectory("wml-configurable-pack");
         Path file=root.resolve("config.json");
         String metadata="{\"wml_configurable\":{\"version\":1,\"categories\":["+

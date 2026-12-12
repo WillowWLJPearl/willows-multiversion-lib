@@ -99,8 +99,9 @@ public final class LegacyPackHooks {
         return null;
     }
     @SubscribeEvent public void initGui(GuiScreenEvent.InitGuiEvent.Post event){
-        if(!(event.gui instanceof GuiScreenResourcePacks))return;
-        GuiScreenResourcePacks screen=(GuiScreenResourcePacks)event.gui;
+        Object gui=LegacyGuiEventAccess.screen(event,GuiScreenEvent.class);
+        if(!(gui instanceof GuiScreenResourcePacks))return;
+        GuiScreenResourcePacks screen=(GuiScreenResourcePacks)gui;
         decorate(screen,screen.func_146964_g());
         decorate(screen,screen.func_146963_h());
     }
