@@ -19,3 +19,23 @@ if (wmlOptions.features.contains('legacy_tessellator_17')) {
         }
     }
 }
+
+// The metadata/filtering engine is independent of Minecraft's GUI.
+def packTestClasses = tasks.register('compilePackConfigurationTest', JavaCompile) {
+    source fileTree('tests/resourcepack') { include '**/*.java' }
+    classpath = sourceSets.main.output + sourceSets.main.compileClasspath
+    destinationDirectory.set(layout.buildDirectory.dir('classes/pack-configuration-test'))
+    javaCompiler.set(javaToolchains.compilerFor(java.toolchain))
+    options.release = 8
+    options.encoding = 'UTF-8'
+    dependsOn tasks.named('classes')
+}
+def packTest = tasks.register('packConfigurationTest', JavaExec) {
+    group = 'verification'
+    dependsOn packTestClasses
+    classpath = files(packTestClasses.flatMap { it.destinationDirectory }) +
+        sourceSets.main.output + sourceSets.main.compileClasspath
+    javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
+    mainClass.set('dev.willow.multiversionlib.resourcepack.PackConfigurationTest')
+}
+tasks.named('check') { dependsOn packTest }

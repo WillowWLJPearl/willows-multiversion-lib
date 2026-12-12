@@ -44,3 +44,7 @@ Run `wmlExportDependency` to export the matching named and production JARs. Down
 ## Legacy display compatibility
 
 LWJGL 2 clients log the actual OpenGL vendor, renderer and version when the context is current. On Windows/NVIDIA, the library tries disabling the swap interval (VSync) at runtime. This is a compatibility workaround, not a confirmed fix for every white flicker. No video settings files or global driver profiles are modified. Set the JVM property `wml.legacyDisplay` to `off`, `vsync-on` or `vsync-off` to disable or compare alternatives; `auto` is the default. On other GPUs and on servers the automatic workaround does nothing. Forge 1.7.10–1.12.2 defers the workaround until the first render tick with a current context; other loaders apply only if their initializer owns the context.
+
+## Configurable resource packs
+
+See [the metadata format and client integration](docs/configurable-resource-packs.md). The first adapter targets Forge 1.7.10; other targets can reuse the common filtering engine.
