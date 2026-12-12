@@ -1,0 +1,12 @@
+{
+  "required": false,
+  "package": "dev.willow.multiversionlib.resourcepack.mixin",
+  "compatibilityLevel": "JAVA_8",
+  "client": [
+    "FabricLegacyResourceMixin",
+    "FabricLegacyGearMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}
