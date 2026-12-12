@@ -1,6 +1,6 @@
 # Rendering with WML
 
-Use `dev.willow.multiversionlib.render.Renderer` from a client render callback for your loader. A mod can use the same Java calls for pipelines, vertex and index buffers, RGBA textures, and off-screen passes on all WML targets. The backends are RenderPearl on 26.3 and 26.4 and desktop OpenGL on earlier versions. The older backend uses both LWJGL generations and requires OpenGL 3.0 or OpenGL 2.x with ARB framebuffer, vertex array, and pixel buffer support. Minecraft 26.2 requires its OpenGL backend for WML rendering.
+Use `dev.willow.multiversionlib.render.Renderer` from a client render callback for your loader. A mod can use the same Java calls for pipelines, vertex and index buffers, RGBA textures, and off-screen passes on all WML targets. The backends are RenderPearl on 26.3 and 26.4 and desktop OpenGL on earlier versions. The older backend uses both LWJGL generations and requires OpenGL 3.0 or OpenGL 2.x with ARB framebuffer, vertex array, and pixel buffer support. Minecraft 26.2 requires its OpenGL backend for WML rendering. Use depth-disabled overlays or WML-owned targets on 26.2 because the legacy backend uses a different depth convention from the game framebuffer.
 
 ## Draw a mesh
 
