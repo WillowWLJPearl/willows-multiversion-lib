@@ -1,0 +1,12 @@
+{
+  "required": false,
+  "package": "dev.willow.multiversionlib.resourcepack.mixin",
+  "compatibilityLevel": "JAVA_8",
+  "client": [
+    "ModernPackMixin",
+    "ModernGearMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}
