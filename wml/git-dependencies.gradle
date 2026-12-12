@@ -23,8 +23,6 @@ new File(settingsDir, 'gradle.properties').withInputStream { own.load(it) }
 def gitToken = System.getenv('WML_DEPENDENCY_TOKEN') ?: System.getenv('WML_READ_TOKEN')
 def run = { File cwd, List args, boolean capture, boolean authenticated ->
     def pb = new ProcessBuilder(args.collect { it.toString() }).directory(cwd)
-    pb.redirectError(ProcessBuilder.Redirect.INHERIT)
-    if (!capture) pb.redirectOutput(ProcessBuilder.Redirect.INHERIT)
     def env = pb.environment()
     if (args[0] == 'git') {
         env.put('GIT_TERMINAL_PROMPT', '0')
@@ -36,13 +34,44 @@ def run = { File cwd, List args, boolean capture, boolean authenticated ->
             env.put('GIT_CONFIG_COUNT', (n+1).toString())
         }
     }
-    def process = pb.start()
-    def output = capture ? process.inputStream.getText('UTF-8').trim() : ''
-    if (process.waitFor() != 0) {
-        throw new GradleException("WML source dependency command failed in $cwd (" + args[0] +
-            "). For private GitHub repositories, configure Git credentials or WML_DEPENDENCY_TOKEN.")
+    // Never inherit a Gradle daemon's native output handles: on Windows an
+    // unread pipe can fill, blocking the nested Gradle client indefinitely.
+    // Git needs clean stdout for ref parsing, so spool its stderr separately.
+    def stderr = capture ? Files.createTempFile('wml-git-', '.log').toFile() : null
+    def process = null
+    try {
+        if (capture) {
+            pb.redirectError(stderr)
+        } else {
+            pb.redirectErrorStream(true)
+        }
+        process = pb.start()
+        process.outputStream.close()
+        def output = ''
+        if (capture) {
+            output = process.inputStream.withCloseable { it.getText('UTF-8').trim() }
+        } else {
+            // Drain the merged stdout/stderr pipe before waiting for exit.
+            // Use the parent Gradle logging pipeline, not its native handles.
+            process.inputStream.withReader('UTF-8') { reader ->
+                reader.eachLine { line -> println line }
+            }
+        }
+        def exitCode = process.waitFor()
+        if (stderr != null && stderr.length() > 0) {
+            stderr.eachLine('UTF-8') { line -> println line }
+        }
+        if (exitCode != 0) {
+            def hint = args[0] == 'git' ?
+                ' For private GitHub repositories, configure Git credentials or WML_DEPENDENCY_TOKEN.' : ''
+            throw new GradleException("WML source dependency command failed in $cwd (" + args[0] +
+                ", exit code $exitCode)." + hint)
+        }
+        output
+    } finally {
+        if (process != null && process.isAlive()) process.destroyForcibly()
+        if (stderr != null) Files.deleteIfExists(stderr.toPath())
     }
-    output
 }
 def git = { File cwd, List args, boolean auth = false -> run(cwd, ['git'] + args, true, auth) }
 
