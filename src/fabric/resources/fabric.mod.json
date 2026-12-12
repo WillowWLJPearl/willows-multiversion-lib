@@ -3,6 +3,6 @@
   "id": "${mod_id}",
   "name": "${mod_name}",
   "version": "${mod_version}",
-  "entrypoints": {"main": ["dev.example.FabricMod"]},
+  "entrypoints": {"main": ["dev.willow.multiversionlib.FabricMod"]},
   "depends": {"minecraft": "=${mc}", "fabricloader": ">=0.19.5"}
 }
