@@ -30,10 +30,14 @@ $declarations
 ${o.getters { r -> "p_${r.key} == null ? $r.value : p_${r.key}.get${r.type == 'Integer' ? 'Int' : r.type}()" }}
 }
 """)
-def factory = o.ge('1.12') ? """
+// Forge 1.11 introduced the instance factory while retaining deprecated
+// legacy methods. Forge 1.12 removed the legacy factory API.
+def factory = ''
+if (o.ge('1.11')) factory += """
     public boolean hasConfigGui() { return true; }
     public GuiScreen createConfigGui(GuiScreen parent) { return new Panel(parent); }
-""" : """
+"""
+if (!o.ge('1.12')) factory += """
     public Class<? extends GuiScreen> mainConfigGuiClass() { return Panel.class; }
     public RuntimeOptionGuiHandler getHandlerFor(RuntimeOptionCategoryElement category) { return null; }
 """
