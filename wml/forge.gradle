@@ -53,3 +53,32 @@ tasks.withType(JavaExec).configureEach {
         }
     }
 }
+
+// Forge 26.4's classpath locator discovers each metadata-bearing path
+// separately. Gradle's separate classes and resources directories therefore
+// produce a mod with metadata but no @Mod classes. Use the complete named
+// mod JAR as the runtime source on this generation of Forge.
+if (wmlOptions.compare(mc, '26.4') >= 0) {
+    def main = sourceSets.main
+    def modJar = tasks.named('jar', Jar)
+    // Keep every dependency, but replace the loose main outputs with the JAR.
+    main.runtimeClasspath = files(modJar.flatMap { it.archiveFile }) +
+                            (main.runtimeClasspath - main.output)
+    tasks.withType(JavaExec).configureEach {
+        if (name in ['runClient', 'runServer']) {
+            dependsOn modJar
+        }
+    }
+}
+
+// Forge 26.4 does not synthesize missing mod pack metadata. Its warning
+// screen also has a null narration component in 67.0.4. Supply the official
+// MDK pack format by default so mod assets and data are actually loaded.
+// Preserve a downstream mod's own pack metadata if provided.
+if (mc == '26.4' && sourceSets.main.resources.matching { include 'pack.mcmeta' }.files.isEmpty()) {
+    tasks.named('processResources') {
+        from(file('wml/adapters/forge-26.4/resources')) {
+            expand(mod_id: project.mod_id)
+        }
+    }
+}
