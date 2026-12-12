@@ -15,8 +15,12 @@ public final class ModernPackHooks{
     private ModernPackHooks(){}
     public static PackConfiguration config(String id){
         if(id==null)return null;
+        try{
+            PackConfiguration direct=NativePackConfiguration.discover(id,dev.willow.multiversionlib.ClientRuntime.gameDirectory());
+            if(direct!=null)return direct;
+        }catch(IOException|RuntimeException e){LOG.warning("[WML] Pack discovery failed for "+id+": "+e);}
+        if(id==null)return null;
         PackConfiguration cfg=NativePackConfiguration.existing(id);if(cfg!=null)return cfg;
-        if(NONCONFIGURABLE.contains(id)&&NativePackConfiguration.extension(id)==null)return null;
         ResourcePackInfo pack=Minecraft.getInstance().getResourcePackList().getPackInfo(id);
         if(pack==null)return null;
         try(IResourcePack original=pack.getResourcePack()){
@@ -24,7 +28,7 @@ public final class ModernPackHooks{
                 cfg=NativePackConfiguration.resolve(id,in,dev.willow.multiversionlib.ClientRuntime.gameDirectory());
             }
             if(cfg==null)NONCONFIGURABLE.add(id);return cfg;
-        }catch(Exception e){return null;}
+        }catch(Exception e){LOG.warning("[WML] Pack inspection failed for "+id+": "+e);return null;}
     }
     public static String entryId(Object row){
         try {

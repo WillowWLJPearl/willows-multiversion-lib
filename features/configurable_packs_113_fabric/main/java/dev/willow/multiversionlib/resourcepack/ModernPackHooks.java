@@ -18,14 +18,18 @@ public final class ModernPackHooks{
     private static class_4455 clientType(){for(class_4455 type:class_4455.values())if("assets".equals(type.method_21331()))return type;return class_4455.values()[0];}
     public static PackConfiguration config(String id){
         if(id==null)return null;
+        try{
+            PackConfiguration direct=NativePackConfiguration.discover(id,dev.willow.multiversionlib.ClientRuntime.gameDirectory());
+            if(direct!=null)return direct;
+        }catch(IOException|RuntimeException e){LOG.warning("[WML] Pack discovery failed for "+id+": "+e);}
+        if(id==null)return null;
         PackConfiguration cfg=NativePackConfiguration.existing(id);if(cfg!=null)return cfg;
-        if(NONCONFIGURABLE.contains(id)&&NativePackConfiguration.extension(id)==null)return null;
         class_4465 pack=MinecraftClient.getInstance().method_18199().method_21348(id);
         if(pack==null)return null;
         try(class_4454 ignored=pack.method_21364()){
             cfg=NativePackConfiguration.existing(id);
             if(cfg==null)NONCONFIGURABLE.add(id);return cfg;
-        }catch(Exception e){return null;}
+        }catch(Exception e){LOG.warning("[WML] Pack inspection failed for "+id+": "+e);return null;}
     }
     public static String entryId(Object row){
         try {
