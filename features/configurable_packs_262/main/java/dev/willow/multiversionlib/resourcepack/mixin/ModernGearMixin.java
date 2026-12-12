@@ -1,6 +1,7 @@
 package dev.willow.multiversionlib.resourcepack.mixin;
 
 import dev.willow.multiversionlib.resourcepack.*;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.layouts.LayoutElement;
@@ -44,7 +45,7 @@ public abstract class ModernGearMixin implements PackGearTarget{
         g.fill(gx+5,gy+5,gx+8,gy+8,0xFF202020);
     }
     @Override public boolean wml$tryOpen(double mx,double my,int button){
-        if(!wml$positioned||button!=0||mx<wml$gearX||mx>=wml$gearX+13||my<wml$gearY||my>=wml$gearY+13)return false;
+        if(!wml$positioned||button!=InputConstants.MOUSE_BUTTON_LEFT||mx<wml$gearX||mx>=wml$gearX+13||my<wml$gearY||my>=wml$gearY+13)return false;
         // A scrolled or rebuilt row must never consume the previous row's click.
         if(wml$gearX!=wml$row().getX()+21||wml$gearY!=wml$row().getY()+3)return false;
         PackConfiguration config=ModernPackHooks.config(getPackId());if(config==null)return false;
