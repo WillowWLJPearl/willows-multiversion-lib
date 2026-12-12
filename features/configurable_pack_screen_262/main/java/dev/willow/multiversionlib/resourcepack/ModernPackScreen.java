@@ -39,10 +39,10 @@ public final class ModernPackScreen extends Screen{
     }
     private void save(){
         try{
-            config.save(draft);
+            NativePackConfiguration.saveLatest(id,config,draft);
             Minecraft client=Minecraft.getInstance();
             client.gui.setScreen(parent);
-            if(client.getResourcePackRepository().getSelectedIds().contains(id))client.reloadResourcePacks();
+            if(NativePackConfiguration.isSelected(id,client.getResourcePackRepository().getSelectedIds()))client.reloadResourcePacks();
         }catch(java.io.IOException e){error="Could not save settings";}
     }
     @Override public void onClose(){Minecraft.getInstance().gui.setScreen(parent);}
