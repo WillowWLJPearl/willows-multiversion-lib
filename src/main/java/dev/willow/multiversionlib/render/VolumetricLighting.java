@@ -110,6 +110,24 @@ public final class VolumetricLighting implements AutoCloseable {
         final float maxDistance;
         final Quality quality;
 
+        /** Build a frame from Minecraft camera yaw/pitch and its exact perspective projection. */
+        public static Frame fromCamera(int width,int height,double x,double y,double z,
+                                       float yaw,float pitch,float[] projection,
+                                       boolean zeroToOne,boolean reversedDepth,boolean flipDepthY,
+                                       float maxDistance,Quality quality) {
+            Objects.requireNonNull(projection);
+            if(projection.length!=16 || !Float.isFinite(yaw) || !Float.isFinite(pitch))
+                throw new IllegalArgumentException("Invalid camera projection or angles");
+            double a=Math.toRadians(yaw), b=Math.toRadians(pitch);
+            float sy=(float)Math.sin(a),cy=(float)Math.cos(a),sp=(float)Math.sin(b),cp=(float)Math.cos(b);
+            // Inverse view rotation: right, up, backward, matching the game's camera axes.
+            float[] camera={-cy,0,-sy,0, -sy*sp,cp,cy*sp,0, sy*cp,sp,-cy*cp,0, 0,0,0,1};
+            float[] inv=CameraMatrices.inverse(projection);
+            if(inv==null) throw new IllegalArgumentException("Singular camera projection");
+            return new Frame(width,height,x,y,z,CameraMatrices.multiply(camera,inv),
+                    zeroToOne,reversedDepth,flipDepthY,maxDistance,quality);
+        }
+
         public Frame(int width, int height, double cameraX, double cameraY, double cameraZ,
                      float[] inverseViewProjection, boolean zeroToOne, boolean reversedDepth,
                      boolean flipDepthY, float maxDistance, Quality quality) {
