@@ -11,6 +11,14 @@ import net.minecraftforge.common.MinecraftForge;
 public final class WorldLightingHooks {
     public static void register() { MinecraftForge.EVENT_BUS.register(new WorldLightingHooks()); }
 
+    // Forge event accessors changed during the legacy era; these names are not Minecraft mappings.
+    private static float partialTicks(RenderWorldLastEvent event) {
+        try {
+            try { return ((Number)event.getClass().getMethod("getPartialTicks").invoke(event)).floatValue(); }
+            catch(NoSuchMethodException oldForge) { return event.getClass().getField("partialTicks").getFloat(event); }
+        } catch(ReflectiveOperationException e) { throw new IllegalStateException("Could not read world partial ticks",e); }
+    }
+
     @SubscribeEvent public void onWorld(RenderWorldLastEvent event) {
         if(!WorldLighting.active()) return;
         Minecraft mc=Minecraft.getMinecraft();
