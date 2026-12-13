@@ -166,3 +166,35 @@ if (wmlOptions.features.contains('configurable_packs_forge111')) {
     sourceSets.main.java.srcDir(adapter)
     tasks.named('compileJava') { dependsOn adapter }
 }
+
+
+// Generate the fixed-function Forge world adapter with historical MCP names.
+if (wmlOptions.features.contains('world_lighting_legacy_forge')) {
+    def v17 = wmlOptions.compare(mc, '1.8') < 0
+    def v18 = wmlOptions.compare(mc, '1.9') < 0
+    def world = wmlOptions.compare(mc, '1.11') < 0 ? 'theWorld' : 'world'
+    def query = v17 ? "return mc.${world}.blockExists(x,y,z) && mc.${world}.getBlock(x,y,z).isOpaqueCube();" :
+        "BlockPos pos=new BlockPos(x,y,z); return mc.${world}.isBlockLoaded(pos) && mc.${world}.getBlockState(pos).${v18 ? 'getBlock().isOpaqueCube()' : 'isOpaqueCube()'};"
+    def tokens = [
+        EVENT_PACKAGE: v17 ? 'cpw.mods.fml.common.eventhandler' : 'net.minecraftforge.fml.common.eventhandler',
+        POSITION_IMPORT: v17 ? '' : 'import net.minecraft.util.' + (v18 ? '' : 'math.') + 'BlockPos;',
+        CAMERA: v17 ? 'mc.renderViewEntity' : 'mc.getRenderViewEntity()',
+        WORLD: world,
+        PARTIAL: v18 ? 'partialTicks(event)' : 'event.getPartialTicks()',
+        BLOCK_QUERY: query
+    ]
+    def lightingAdapter = tasks.register('generateLegacyWorldLightingAdapter', Sync) {
+        inputs.properties(tokens)
+        from('features/world_lighting_legacy_forge/shared/java') {
+            include '**/*.java'
+            filteringCharset = 'UTF-8'
+            filter { String line ->
+                tokens.each { key, value -> line = line.replace('@' + key + '@', value.toString()) }
+                line
+            }
+        }
+        into(layout.buildDirectory.dir('generated/wml-legacy-world-lighting'))
+    }
+    sourceSets.main.java.srcDir(lightingAdapter)
+    tasks.named('compileJava') { dependsOn lightingAdapter }
+}
