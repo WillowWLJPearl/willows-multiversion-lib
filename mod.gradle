@@ -219,3 +219,34 @@ def renderTest = tasks.register('renderTest', JavaExec) {
     mainClass.set('dev.willow.multiversionlib.render.BlockOcclusionTest')
 }
 tasks.named('check') { dependsOn renderTest }
+
+
+// Register the world-lighting mixin separately from the pack feature.
+if (wmlOptions.features.contains('world_lighting_joml')) {
+    def lightingConfig = 'wml.world-lighting.mixins.json'
+    if (loader == 'forge') {
+        def packConfig = 'wml.configurable-packs.mixins.json'
+        tasks.named('jar', Jar) {
+            def configs = (manifest.attributes['MixinConfigs'] ?: '').toString().split(',').findAll { it }
+            manifest.attributes('MixinConfigs': (configs + [lightingConfig]).unique().join(','))
+        }
+        minecraft.runs.configureEach { args "--mixin.config=${lightingConfig}" }
+    }
+    tasks.named('processResources') {
+        inputs.property('wmlLightingMixin', lightingConfig)
+        doLast {
+            def root = destinationDir
+            if (loader in ['fabric','quilt']) {
+                def meta = new File(root, loader == 'fabric' ? 'fabric.mod.json' : 'quilt.mod.json')
+                def data = new groovy.json.JsonSlurper().parse(meta)
+                def key = loader == 'fabric' ? 'mixins' : 'mixin'
+                data[key] = ((data[key] ?: []) + [lightingConfig]).unique()
+                meta.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data)) + '\n'
+            } else if (loader == 'neoforge') {
+                def meta = new File(root, wmlOptions.compare(mc, '1.20.5') < 0 ?
+                    'META-INF/mods.toml' : 'META-INF/neoforge.mods.toml')
+                meta.append('\n[[mixins]]\nconfig="' + lightingConfig + '"\n')
+            }
+        }
+    }
+}
