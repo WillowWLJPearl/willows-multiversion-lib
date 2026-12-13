@@ -1,0 +1,48 @@
+# Volumetric lighting
+
+WML includes an opt-in, Veil-inspired volumetric point and spot light renderer. It does not depend on Veil or change Minecraft's vanilla light engine. The same Java API and scattering algorithm are shared by all loader/version targets that can use WML's scene-depth API. GPU calls go through RenderPearl on 26.3/26.4 and through the older OpenGL backend elsewhere.
+
+## Use from a client world render callback
+
+Create one instance on the client render thread, retain it across frames and close it on the render thread when no longer needed. Recreate it after renderer/context destruction. Call after world rendering and before the hand and HUD, with the world framebuffer bound on OpenGL and no active render pass. This library does not automatically register a world render callback or extract Minecraft camera matrices.
+
+```java
+import dev.willow.multiversionlib.render.VolumetricLighting;
+import java.util.Arrays;
+
+// Retain this object (initialize in a render callback).
+VolumetricLighting lighting = new VolumetricLighting();
+
+// Rebuild frame info and light positions each frame as needed.
+// inverseVP: column-major inverse(projection * camera rotation), without
+// camera translation, using the exact projection that produced the depth.
+VolumetricLighting.Frame frame = new VolumetricLighting.Frame(
+    framebufferWidth, framebufferHeight, cameraX, cameraY, cameraZ,
+    inverseVP, zeroToOne, reversedDepth, flipDepthY,
+    96f, VolumetricLighting.Quality.MEDIUM
+);
+boolean rendered = lighting.render(frame, Arrays.asList(
+    VolumetricLighting.Light.point(10.5, 65.5, 20.5, 8f,
+        1f, 0.1f, 0.5f, 2f, 0.15f),
+    VolumetricLighting.Light.spot(12.5, 70.5, 20.5, 16f,
+        0.3f, 0.7f, 1f, 3f, 0.12f,
+        0f, -1f, 0f, 12f, 25f)
+));
+```
+
+All positions are world coordinates in blocks (double precision until camera subtraction). RGB is linear, intensity is a non-negative multiplier, density is in inverse blocks, radius is in blocks, and spotlight angles are inner and outer **half** angles. Normalize direction automatically. Set maxDistance to the desired view-ray distance cap. Quality controls samples within each intersected light volume: LOW=8, MEDIUM=16, HIGH=32, ULTRA=64.
+
+For ordinary OpenGL projection/depth use `zeroToOne=false, reversedDepth=false, flipDepthY=false`. RenderPearl uses reversed depth; its NDC depth convention is device-specific (see RENDERPEARL_IS_ZERO_TO_ONE in the game's shaders). Set flipDepthY according to the relationship between the depth texture and clip coordinates. Supply matching flags/matrices; do not assume all Vulkan/OpenGL projections share a convention. Perspective cameras only.
+
+The renderer captures a depth texture once per non-empty frame, intersects each camera ray with the light sphere and integrates local single scattering up to the nearest visible opaque depth. The spot cone attenuates scattering with a smooth edge. Lights are additive, and no world blocks or game light levels are changed. Resources are reused between frames, and the depth image is recreated on resize.
+
+## Current limitations and integration checklist
+
+- Callbacks/camera adapters must still be provided by the consuming client mod on each target. There are no loader-specific imports in this API; that is source portability, not verified runtime compatibility.
+- If the backend cannot copy scene depth (e.g. unsupported framebuffer format/usage or multisampled legacy depth), render returns false without drawing. On 26.2, verify the actual projection/depth conventions of the source framebuffer.
+- Scene depth prevents effects behind opaque geometry in the camera view. It is not a shadow map; blockers between the light and a scattering sample are not evaluated. Transparent blocks, water and particles follow whichever depth was captured.
+- This is additive in-scattering, not a complete atmospheric renderer: no scene extinction, surface illumination, shadow maps, bloom, area/directional lights, temporal accumulation or HDR light buffers yet. Additive blending also accumulates target alpha with the existing WML blend mode.
+- One full-screen triangle per in-range light. Empty frames do not capture depth or draw. Start with a few lights and low/medium quality; reduced-resolution rendering, tile culling and light batching are future performance work.
+- Test on each target: point light in an empty scene, behind a wall, near camera/inside sphere, spotlight rotated, resize, dimension changes, empty list, and hand/HUD ordering. Check Vulkan and OpenGL separately where available.
+
+The implementation is original and uses WML's existing renderer. Veil is an architectural inspiration, not a source dependency.
