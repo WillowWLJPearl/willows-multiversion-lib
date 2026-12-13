@@ -13,9 +13,9 @@ import java.util.Objects;
  */
 public final class VolumetricLighting implements AutoCloseable {
     private final Renderer renderer;
-    private Renderer.Pipeline pipeline;
+    private Renderer.Pipeline pipeline, surfacePipeline;
     private Renderer.Mesh triangle;
-    private Renderer.Image depth;
+    private Renderer.Image depth, color;
     private boolean closed;
 
     public VolumetricLighting() { renderer = Renderer.get(); }
@@ -72,6 +72,23 @@ public final class VolumetricLighting implements AutoCloseable {
         private static boolean nonnegative(float v) { return Float.isFinite(v) && v >= 0; }
     }
 
+    /** Opaque world-space box used to cast a shadow. Coordinates are in blocks. */
+    public static final class Occluder {
+        final double minX,minY,minZ,maxX,maxY,maxZ;
+        public Occluder(double minX,double minY,double minZ,double maxX,double maxY,double maxZ) {
+            if (!Double.isFinite(minX) || !Double.isFinite(minY) || !Double.isFinite(minZ)
+                    || !Double.isFinite(maxX) || !Double.isFinite(maxY) || !Double.isFinite(maxZ)
+                    || !(minX<maxX && minY<maxY && minZ<maxZ)) {
+                throw new IllegalArgumentException("Invalid shadow occluder bounds");
+            }
+            this.minX=minX; this.minY=minY; this.minZ=minZ;
+            this.maxX=maxX; this.maxY=maxY; this.maxZ=maxZ;
+        }
+    }
+
+    /** At most this many relevant occluders may be supplied per light. */
+    public static final int MAX_OCCLUDERS = 16;
+
     /**
      * Camera information from the exact world pass whose depth will be copied.
      * inverseViewProjection is a column-major inverse of projection * camera rotation,
@@ -108,30 +125,65 @@ public final class VolumetricLighting implements AutoCloseable {
     /**
      * Draw lights into the game framebuffer. Returns false if scene depth cannot be captured.
      * Empty, zero-density and out-of-range lights cost no GPU draw. Light lists are not retained.
-     * Geometry clips view rays but does not cast light-to-sample volumetric shadows.
+     * This overload only adds volumetric scattering, without shadow casters.
      */
     public boolean render(Frame frame, Iterable<Light> lights) {
+        return render(frame, lights, Collections.emptyList(), false);
+    }
+
+    /**
+     * Render optional diffuse surface lighting and volumetric shadows together.
+     * Occluders must be supplied by the caller, e.g. block collision/render bounds.
+     * If surface lighting is enabled, both scene color and depth must be capturable.
+     * A light with density zero can still illuminate surfaces.
+     */
+    public boolean render(Frame frame, Iterable<Light> lights, Iterable<Occluder> occluders,
+                          boolean surfaceLighting) {
         if (closed) throw new IllegalStateException("Volumetric lighting is closed");
         Objects.requireNonNull(frame);
         Objects.requireNonNull(lights);
         // Also checks render-thread ownership and that no pass is active.
         if (!renderer.supportsSceneDepthCapture()) return false;
+        if (surfaceLighting && !renderer.supportsSceneColorCapture()) return false;
+        List<Occluder> boxes = new ArrayList<>();
+        for (Occluder box : Objects.requireNonNull(occluders)) boxes.add(Objects.requireNonNull(box));
         List<float[]> draws = new ArrayList<>();
         for (Light light : lights) {
             Objects.requireNonNull(light);
-            if (light.intensity == 0 || light.density == 0 ||
+            if (light.intensity == 0 || (!surfaceLighting && light.density == 0) ||
                     (light.red == 0 && light.green == 0 && light.blue == 0)) continue;
             double x=light.x-frame.cameraX, y=light.y-frame.cameraY, z=light.z-frame.cameraZ;
             double range = (double)frame.maxDistance + light.radius;
             if (x*x+y*y+z*z > range*range) continue;
             if (!Float.isFinite((float)x) || !Float.isFinite((float)y) || !Float.isFinite((float)z)) continue;
-            float[] data = new float[36];
+            float[] data = new float[168];
             System.arraycopy(frame.inverse,0,data,0,16);
             data[16]=(float)x; data[17]=(float)y; data[18]=(float)z; data[19]=light.radius;
             data[20]=light.red; data[21]=light.green; data[22]=light.blue; data[23]=light.intensity;
             data[24]=light.dx; data[25]=light.dy; data[26]=light.dz; data[27]=light.outer;
             data[28]=light.density; data[29]=light.inner; data[30]=frame.quality.samples; data[31]=frame.maxDistance;
             data[32]=frame.zeroToOne?1:0; data[33]=frame.reversedDepth?1:0; data[34]=frame.flipDepthY?1:0;
+            data[35]=0;
+            data[36]=1f/frame.width; data[37]=1f/frame.height;
+            int n=0;
+            for (Occluder box : boxes) {
+                double bx=Math.max(box.minX,Math.min(light.x,box.maxX))-light.x;
+                double by=Math.max(box.minY,Math.min(light.y,box.maxY))-light.y;
+                double bz=Math.max(box.minZ,Math.min(light.z,box.maxZ))-light.z;
+                if (bx*bx+by*by+bz*bz > (double)light.radius*light.radius) continue;
+                if (n==MAX_OCCLUDERS) throw new IllegalArgumentException("Too many shadow occluders intersect a light; maximum is "+MAX_OCCLUDERS);
+                int offset=40+n*8;
+                double radius=light.radius;
+                // Clip boxes to a light's bounding cube to keep shader coordinates finite.
+                data[offset]=(float)(Math.max(box.minX,light.x-radius)-frame.cameraX);
+                data[offset+1]=(float)(Math.max(box.minY,light.y-radius)-frame.cameraY);
+                data[offset+2]=(float)(Math.max(box.minZ,light.z-radius)-frame.cameraZ);
+                data[offset+4]=(float)(Math.min(box.maxX,light.x+radius)-frame.cameraX);
+                data[offset+5]=(float)(Math.min(box.maxY,light.y+radius)-frame.cameraY);
+                data[offset+6]=(float)(Math.min(box.maxZ,light.z+radius)-frame.cameraZ);
+                n++;
+            }
+            data[35]=n;
             draws.add(data);
         }
         if (draws.isEmpty()) return true;
@@ -140,9 +192,24 @@ public final class VolumetricLighting implements AutoCloseable {
             depth=renderer.createDepthSnapshot(frame.width,frame.height);
         }
         if (!renderer.captureSceneDepth(depth)) return false;
+        if (surfaceLighting) {
+            if (color == null || color.width != frame.width || color.height != frame.height) {
+                if (color != null) { color.close(); color=null; }
+                color=renderer.createTarget(frame.width,frame.height,false);
+            }
+            if (!renderer.captureSceneColor(color)) return false;
+        }
         prepare();
+        if (surfaceLighting && surfacePipeline == null) prepareSurface();
         renderer.renderPass(null,Renderer.Clear.LOAD,pass -> {
             for (float[] data : draws) {
+                if (surfaceLighting) {
+                    java.util.Map<String, Renderer.Image> images = new java.util.LinkedHashMap<>();
+                    images.put("SceneDepth",depth);
+                    images.put("SceneColor",color);
+                    pass.draw(surfacePipeline,triangle,Collections.singletonMap("Lighting",data),images);
+                }
+                if (data[28]==0) continue;
                 pass.draw(pipeline,triangle,Collections.singletonMap("Lighting",data),
                         Collections.singletonMap("SceneDepth",depth));
             }
@@ -157,7 +224,7 @@ public final class VolumetricLighting implements AutoCloseable {
                 new Renderer.Shaders(VolumetricShaders.MODERN_VERTEX,VolumetricShaders.MODERN_FRAGMENT,
                         VolumetricShaders.LEGACY_VERTEX,VolumetricShaders.LEGACY_FRAGMENT),
                 layout,Renderer.Topology.TRIANGLES,Renderer.Blend.ADDITIVE,Renderer.Depth.OFF,false,
-                Collections.singletonMap("Lighting",9),Collections.singletonMap("SceneDepth",Renderer.Filter.NEAREST));
+                Collections.singletonMap("Lighting",42),Collections.singletonMap("SceneDepth",Renderer.Filter.NEAREST));
         ByteBuffer vertices = Renderer.allocate(6*Float.BYTES);
         vertices.putFloat(-1).putFloat(-1).putFloat(3).putFloat(-1).putFloat(-1).putFloat(3);
         vertices.flip();
@@ -171,6 +238,18 @@ public final class VolumetricLighting implements AutoCloseable {
         }
     }
 
+    private void prepareSurface() {
+        Renderer.Layout layout = new Renderer.Layout(Collections.singletonMap("Position",Renderer.Attribute.FLOAT2));
+        java.util.Map<String,Renderer.Filter> samplers=new java.util.LinkedHashMap<>();
+        samplers.put("SceneDepth",Renderer.Filter.NEAREST);
+        samplers.put("SceneColor",Renderer.Filter.NEAREST);
+        surfacePipeline=renderer.createPipeline(new Renderer.PipelineSpec("wml:surface_lighting",
+                new Renderer.Shaders(VolumetricShaders.MODERN_VERTEX,VolumetricShaders.MODERN_SURFACE,
+                        VolumetricShaders.LEGACY_VERTEX,VolumetricShaders.LEGACY_SURFACE),
+                layout,Renderer.Topology.TRIANGLES,Renderer.Blend.ADDITIVE,Renderer.Depth.OFF,false,
+                Collections.singletonMap("Lighting",42),samplers));
+    }
+
     @Override public void close() {
         if (closed) return;
         renderer.supportsSceneDepthCapture(); // verify render-thread ownership
@@ -178,8 +257,14 @@ public final class VolumetricLighting implements AutoCloseable {
         try {
             if (depth != null) depth.close();
         } finally {
-            try { if (pipeline != null) pipeline.close(); }
-            finally { if (triangle != null) triangle.close(); }
+            try { if (color != null) color.close(); }
+            finally {
+                try { if (surfacePipeline != null) surfacePipeline.close(); }
+                finally {
+                    try { if (pipeline != null) pipeline.close(); }
+                    finally { if (triangle != null) triangle.close(); }
+                }
+            }
         }
     }
 }
