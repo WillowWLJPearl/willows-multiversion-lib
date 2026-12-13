@@ -222,7 +222,7 @@ tasks.named('check') { dependsOn renderTest }
 
 
 // Register the world-lighting mixin separately from the pack feature.
-if (wmlOptions.features.contains('world_lighting_joml') || wmlOptions.features.contains('world_lighting_mojang') || wmlOptions.features.contains('world_lighting_116') || wmlOptions.features.contains('world_lighting_renderpearl')) {
+if (wmlOptions.features.contains('world_lighting_joml') || wmlOptions.features.contains('world_lighting_mojang') || wmlOptions.features.contains('world_lighting_116') || wmlOptions.features.contains('world_lighting_renderpearl') || wmlOptions.features.contains('world_lighting_gpu_gl')) {
     def lightingConfig = 'wml.world-lighting.mixins.json'
     if (loader == 'forge') {
         def packConfig = 'wml.configurable-packs.mixins.json'
