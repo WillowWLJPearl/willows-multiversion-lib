@@ -14,6 +14,8 @@ public final class DumpVolumetricShaders {
         write(directory,"legacy.frag",VolumetricShaders.LEGACY_FRAGMENT);
         write(directory,"modern.vert",VolumetricShaders.MODERN_VERTEX);
         write(directory,"modern.frag",VolumetricShaders.MODERN_FRAGMENT);
+        write(directory,"legacy-surface.frag",VolumetricShaders.LEGACY_SURFACE);
+        write(directory,"modern-surface.frag",VolumetricShaders.MODERN_SURFACE);
     }
     private static void write(Path directory,String name,String source) throws Exception {
         Files.write(directory.resolve(name),source.getBytes(StandardCharsets.UTF_8));
