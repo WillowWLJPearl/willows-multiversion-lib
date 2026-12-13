@@ -198,3 +198,24 @@ if (wmlOptions.features.contains('world_lighting_legacy_forge')) {
     sourceSets.main.java.srcDir(lightingAdapter)
     tasks.named('compileJava') { dependsOn lightingAdapter }
 }
+
+
+// GPU-independent world-occlusion tests run on every selected build target.
+def renderTestClasses = tasks.register('compileRenderTests', JavaCompile) {
+    source fileTree('tests/render') { include '**/*.java' }
+    classpath = sourceSets.main.output + sourceSets.main.compileClasspath
+    destinationDirectory.set(layout.buildDirectory.dir('classes/render-test'))
+    javaCompiler.set(javaToolchains.compilerFor(java.toolchain))
+    options.release = 8
+    options.encoding = 'UTF-8'
+    dependsOn tasks.named('classes')
+}
+def renderTest = tasks.register('renderTest', JavaExec) {
+    group = 'verification'
+    dependsOn renderTestClasses
+    classpath = files(renderTestClasses.flatMap { it.destinationDirectory }) +
+        sourceSets.main.output + sourceSets.main.compileClasspath
+    javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
+    mainClass.set('dev.willow.multiversionlib.render.BlockOcclusionTest')
+}
+tasks.named('check') { dependsOn renderTest }
