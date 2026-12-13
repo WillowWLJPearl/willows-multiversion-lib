@@ -4,6 +4,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      full_matrix:
+        description: Build every published version/loader combination (may use substantial CI quota)
+        type: boolean
+        default: false
       minecraft:
         description: Minecraft release (leave empty for representative builds)
         type: string
@@ -24,21 +28,45 @@ jobs:
         env:
           MC: ${{ inputs.minecraft }}
           LOADER: ${{ inputs.loader }}
+          FULL_MATRIX: ${{ inputs.full_matrix }}
         run: |
           args=(--ci)
           if [[ -n "$MC" ]]; then args+=(--mc "$MC"); fi
           if [[ -n "$LOADER" ]]; then args+=(--loader "$LOADER"); fi
-          matrix=$(python3 wml/matrix.py "${args[@]}")
-          if [[ -z "$MC" && ( -z "$LOADER" || "$LOADER" == fabric ) ]]; then
+          if [[ "$FULL_MATRIX" == true ]]; then
+            matrix=$(python3 - <<'PY'
+          import os,json
+          from pathlib import Path
+          from sys import path
+          path.insert(0,"wml")
+          from matrix import TARGETS, LOADERS, metadata
+          print(json.dumps({"include":[dict(mc=mc,loader=loader,metadata=metadata(loader,mc)) for mc,t in TARGETS.items() for loader in LOADERS if loader in t and (not os.environ.get("MC") or mc==os.environ["MC"]) and (not os.environ.get("LOADER") or loader==os.environ["LOADER"])]},separators=(",",":")))
+          PY
+            )
+          else
+            matrix=$(python3 wml/matrix.py "${args[@]}")
+          fi
+          if [[ "$FULL_MATRIX" != true && -z "$MC" && ( -z "$LOADER" || "$LOADER" == fabric ) ]]; then
             renderpearl=$(python3 wml/matrix.py --ci --mc 26.3 --loader fabric)
             matrix=$(python3 -c 'import json, sys; print(json.dumps({"include": json.loads(sys.argv[1])["include"] + json.loads(sys.argv[2])["include"]}))' "$matrix" "$renderpearl")
           fi
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+  shaders:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: sudo apt-get update && sudo apt-get install -y glslang-tools
+      - run: bash tests/render/validate-shaders.sh
   build:
     needs: targets
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      max-parallel: 8
       matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
