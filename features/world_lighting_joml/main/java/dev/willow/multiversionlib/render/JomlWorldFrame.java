@@ -32,7 +32,7 @@ public final class JomlWorldFrame {
         BlockPos.MutableBlockPos block=new BlockPos.MutableBlockPos();
         WorldLighting.renderWorld(frame,(x,y,z)->{
             block.set(x,y,z);
-            return mc.level.hasChunkAt(block) && mc.level.getBlockState(block).isSolidRender(mc.level,block);
+            return SolidBlockQuery.opaque(mc.level,block);
         });
     }
 }
