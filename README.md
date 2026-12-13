@@ -43,7 +43,7 @@ Run `wmlExportDependency` to export the matching named and production JARs. Down
 
 ## Volumetric lighting
 
-The shared [volumetric lighting API](docs/volumetric-lighting.md) supplies depth-clipped point lights and spotlights, optional diffuse surface illumination and explicit box-based volumetric shadows, with shader variants for OpenGL and RenderPearl. Includes automatic full-block shadow caster collection, LDR bloom, and an explicit emissive compositing API. Built-in world adapters cover Forge 1.7.10–1.12.2 and published loaders on 1.17–1.21.4; other targets require consumer-provided callbacks and camera matrices. Runtime support is not yet verified across the target matrix.
+The shared [volumetric lighting API](docs/volumetric-lighting.md) supplies depth-clipped point lights and spotlights, optional diffuse surface illumination and explicit box-based volumetric shadows, with shader variants for OpenGL and RenderPearl. Includes automatic full-block shadow caster collection, LDR bloom, and an explicit emissive compositing API. Includes heterogeneous volumetric fog and version-specific world adapter sources for the configured 1.7.10–26.4 target matrix. Build and runtime support are not yet verified across the full matrix.
 
 ## Legacy display compatibility
 

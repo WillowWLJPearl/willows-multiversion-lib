@@ -85,16 +85,25 @@ WorldLighting.shadowBudgetExceeded() reports whether the most recent frame
 dropped geometry. For custom meshes, use explicit occluders. Sources are evaluated
 each rendered frame; registering a light is not a permanent world/dimension binding.
 
-Built-in world callback coverage (implemented, not runtime-certified):
+Built-in world callback source coverage (build and runtime certification pending):
 
 | Target | Integration |
 |---|---|
-| Forge 1.7.10–1.12.2 | RenderWorldLastEvent, fixed-function OpenGL matrices, mapped block queries |
+| Forge 1.7.10–1.12.2 | RenderWorldLastEvent, fixed-function matrices |
+| Legacy Fabric 1.7.10–1.13.2 | Mapping-aware world/hand boundary and block queries |
+| 1.13–1.14.4, published loaders (except Legacy Fabric above) | Fixed-function OpenGL and version-specific callbacks |
+| 1.15–1.16.5, published loaders | Mojang matrix camera and loader callbacks |
 | 1.17–1.19.2, published loaders | Mojang Matrix4f LevelRenderer mixin |
-| 1.19.3–1.21.4, published loaders | JOML LevelRenderer mixin, version-specific signatures and block query |
-| Other published targets | Shared rendering API available; consuming mod must provide the callback, camera data and loaded-block query |
+| 1.19.3–1.21.4, published loaders | JOML LevelRenderer mixin |
+| 1.21.5–26.2, published loaders | GPU texture-backed framebuffer and version-specific LevelRenderer hooks |
+| 26.3–26.4, published loaders | RenderPearl world pass, native depth and camera conventions |
 
-On a target without a built-in adapter call WorldLighting.renderWorld(frame,
+Legacy Fabric checks its render boundary and mappings before enabling the
+automatic hook; an ambiguous boundary disables it, and missing block mappings
+disable automatic shadows. The coverage test checks feature gates, not runtime
+behavior or the availability of every mapped member.
+
+For a custom renderer without a built-in adapter call WorldLighting.renderWorld(frame,
 worldQuery) from a suitable client world pass. Pass null for worldQuery to disable
 automatic shadows. Never invoke this in addition to the built-in adapter for the
 same pass. Call WorldLighting.release() on the render thread before GPU context
@@ -138,7 +147,7 @@ Capture failure returns false; no depth-independent overlay is substituted.
 
 ## Compatibility verification
 
-The Build Minecraft mods workflow includes GLSL validation and common logic tests.
+The Build Minecraft mods workflow includes GLSL validation, common logic tests, and an exact-one-adapter source coverage audit across the configured target matrix.
 Use the workflow's full_matrix input to compile all 191 configured combinations
 (70 Minecraft releases across Forge, Fabric, NeoForge and Quilt at the time of writing).
 This can consume substantial CI quota; filter by loader if needed. A successful
@@ -148,7 +157,7 @@ and dimension changes on the supported renderer families.
 
 ## Current limitations and integration checklist
 
-- Built-in callbacks exist only in the ranges above; other targets need a consuming client adapter. The shared API has no loader-specific imports; that is source portability, not verified runtime compatibility.
+- Each published target has an adapter source family. A feature manifest or successful compile alone does not establish that its callback runs or captures the correct matrices and framebuffer.
 - If the backend cannot copy scene depth (e.g. unsupported framebuffer format/usage or multisampled legacy depth), render returns false without drawing. On 26.2, verify the actual projection/depth conventions of the source framebuffer.
 - Scene depth prevents effects behind opaque geometry in the camera view. Explicit boxes cast hard shadows from light to sample; the automatic collector approximates loaded opaque full cubes only. Transparent blocks, water and particles follow whichever depth was captured.
 - This is additive in-scattering, not a complete atmospheric renderer: no scene extinction, true material G-buffer, general mesh shadow maps, HDR bloom, area/directional lights, temporal accumulation or HDR light buffers yet. Additive blending also accumulates target alpha with the existing WML blend mode.
