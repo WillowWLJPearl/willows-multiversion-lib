@@ -43,7 +43,7 @@ Run `wmlExportDependency` to export the matching named and production JARs. Down
 
 ## Volumetric lighting
 
-The shared [volumetric lighting API](docs/volumetric-lighting.md) supplies depth-clipped point lights and spotlights, with shader variants for OpenGL and RenderPearl. Client mods must supply their world-render callback and camera matrices; runtime support is not yet verified across the target matrix.
+The shared [volumetric lighting API](docs/volumetric-lighting.md) supplies depth-clipped point lights and spotlights, optional diffuse surface illumination and explicit box-based volumetric shadows, with shader variants for OpenGL and RenderPearl. Client mods must supply their world-render callback and camera matrices; runtime support is not yet verified across the target matrix.
 
 ## Legacy display compatibility
 
