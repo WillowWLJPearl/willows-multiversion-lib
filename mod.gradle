@@ -222,7 +222,7 @@ tasks.named('check') { dependsOn renderTest }
 
 
 // Register the world-lighting mixin separately from the pack feature.
-if (wmlOptions.features.contains('world_lighting_joml') || wmlOptions.features.contains('world_lighting_mojang') || wmlOptions.features.contains('world_lighting_116') || wmlOptions.features.contains('world_lighting_renderpearl') || wmlOptions.features.contains('world_lighting_gpu_gl')) {
+if (wmlOptions.features.contains('world_lighting_joml') || wmlOptions.features.contains('world_lighting_mojang') || wmlOptions.features.contains('world_lighting_116') || wmlOptions.features.contains('world_lighting_renderpearl') || wmlOptions.features.contains('world_lighting_gpu_gl') || wmlOptions.features.contains('world_lighting_114_yarn') || wmlOptions.features.contains('world_lighting_114_mojang')) {
     def lightingConfig = 'wml.world-lighting.mixins.json'
     if (loader == 'forge') {
         def packConfig = 'wml.configurable-packs.mixins.json'
@@ -249,4 +249,27 @@ if (wmlOptions.features.contains('world_lighting_joml') || wmlOptions.features.c
             }
         }
     }
+}
+
+
+if(wmlOptions.features.contains('world_lighting_forge_113_114')){
+    def early=wmlOptions.compare(mc,'1.14')<0
+    def mcp=gradle.wmlTarget.mcp!=null
+    def camera=early ? 'net.minecraft.entity.Entity camera=mc.getRenderViewEntity(); if(mc.world==null||camera==null)return; double t=event.getPartialTicks(); double x=camera.lastTickPosX+(camera.posX-camera.lastTickPosX)*t,y=camera.lastTickPosY+(camera.posY-camera.lastTickPosY)*t,z=camera.lastTickPosZ+(camera.posZ-camera.lastTickPosZ)*t;' :
+        mcp ? 'if(mc.world==null)return; net.minecraft.client.renderer.ActiveRenderInfo camera=mc.gameRenderer.getActiveRenderInfo(); if(camera==null||!camera.isValid())return; net.minecraft.util.math.Vec3d pos=camera.getProjectedView(); double x=pos.x,y=pos.y,z=pos.z;' :
+        'if(mc.level==null)return; net.minecraft.client.renderer.ActiveRenderInfo camera=mc.gameRenderer.getMainCamera(); if(camera==null||!camera.isInitialized())return; net.minecraft.util.math.Vec3d pos=camera.getPosition(); double x=pos.x,y=pos.y,z=pos.z;'
+    def query=mcp ? (early ? 'mc.world.isBlockLoaded(p)&&mc.world.getBlockState(p).isOpaqueCube()' : 'mc.world.isBlockLoaded(p)&&mc.world.getBlockState(p).isSolid()') :
+        'mc.level.hasChunkAt(p)&&mc.level.getBlockState(p).isSolidRender(mc.level,p)'
+    def tokens=[CAMERA_CODE:camera,BLOCK_QUERY:query]
+    def adapter=tasks.register('generateFixedForgeWorldLighting',Sync){
+        inputs.properties(tokens)
+        from('features/world_lighting_forge_113_114/shared/java'){
+            include '**/*.java'
+            filteringCharset='UTF-8'
+            filter{String line->tokens.each{k,v->line=line.replace('@'+k+'@',v)};line}
+        }
+        into(layout.buildDirectory.dir('generated/wml-fixed-forge-world-lighting'))
+    }
+    sourceSets.main.java.srcDir(adapter)
+    tasks.named('compileJava'){dependsOn adapter}
 }
