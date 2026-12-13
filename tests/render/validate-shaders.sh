@@ -9,3 +9,5 @@ javac --release 8 -d "$work" \
 java -cp "$work" dev.willow.multiversionlib.render.DumpVolumetricShaders "$work"
 glslangValidator -l "$work/legacy.vert" "$work/legacy.frag"
 glslangValidator -l "$work/modern.vert" "$work/modern.frag"
+glslangValidator -l "$work/legacy.vert" "$work/legacy-surface.frag"
+glslangValidator -l "$work/modern.vert" "$work/modern-surface.frag"
