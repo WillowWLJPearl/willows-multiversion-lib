@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+javac --release 8 -d "$work" \
+  src/main/java/dev/willow/multiversionlib/render/VolumetricShaders.java \
+  tests/render/dev/willow/multiversionlib/render/DumpVolumetricShaders.java
+java -cp "$work" dev.willow.multiversionlib.render.DumpVolumetricShaders "$work"
+glslangValidator -l "$work/legacy.vert" "$work/legacy.frag"
+glslangValidator -l "$work/modern.vert" "$work/modern.frag"
