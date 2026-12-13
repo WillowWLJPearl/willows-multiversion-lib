@@ -41,6 +41,10 @@ License: GPL-3.0 (see LICENSE).
 
 Run `wmlExportDependency` to export the matching named and production JARs. Downstream builds invoke it automatically.
 
+## Volumetric lighting
+
+The shared [volumetric lighting API](docs/volumetric-lighting.md) supplies depth-clipped point lights and spotlights, with shader variants for OpenGL and RenderPearl. Client mods must supply their world-render callback and camera matrices; runtime support is not yet verified across the target matrix.
+
 ## Legacy display compatibility
 
 LWJGL 2 clients log the actual OpenGL vendor, renderer and version when the context is current. On Windows/NVIDIA, the library tries disabling the swap interval (VSync) at runtime. This is a compatibility workaround, not a confirmed fix for every white flicker. No video settings files or global driver profiles are modified. Set the JVM property `wml.legacyDisplay` to `off`, `vsync-on` or `vsync-off` to disable or compare alternatives; `auto` is the default. On other GPUs and on servers the automatic workaround does nothing. Forge 1.7.10–1.12.2 defers the workaround until the first render tick with a current context; other loaders apply only if their initializer owns the context.
