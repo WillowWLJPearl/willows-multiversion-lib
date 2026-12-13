@@ -119,6 +119,23 @@ material rendering. Both paths use LDR RGBA8 buffers, not HDR. Reuse the Bloom
 instance and close it on the render thread. The texture Y convention must
 match the backend and its intermediate targets.
 
+## Heterogeneous volumetric fog
+
+`VolumetricFog.render(frame, density, verticalGradient, cloudiness, red, green, blue, timeSeconds)`
+captures scene color and depth, reconstructs the camera ray, and integrates Beer–Lambert
+extinction through animated three-dimensional noise. Density increases along downward
+rays according to the vertical gradient. RGB is a linear scattering radiance, not a
+screen tint; use zero or a very small value for dark cave air. Density is inverse
+blocks and the gradient is inverse blocks per block. Keep and close the effect on
+the render thread. A frame may also be constructed from the exact game projection and
+Minecraft yaw/pitch using `VolumetricLighting.Frame.fromCamera`. That convenience
+factory does not incorporate camera roll or other model-view transformations.
+
+This is a full-screen LDR effect, not a replacement for the vanilla light engine
+or a physically coupled multi-light atmospheric renderer. Use an actual world
+callback before the hand and HUD and do not stack with other medium-specific effects.
+Capture failure returns false; no depth-independent overlay is substituted.
+
 ## Compatibility verification
 
 The Build Minecraft mods workflow includes GLSL validation and common logic tests.

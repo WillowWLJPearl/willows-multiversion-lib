@@ -18,6 +18,8 @@ public final class DumpVolumetricShaders {
         write(directory,"modern-surface.frag",VolumetricShaders.MODERN_SURFACE);
         write(directory,"legacy-bloom.frag",BloomShaders.LEGACY);
         write(directory,"modern-bloom.frag",BloomShaders.MODERN);
+        write(directory,"legacy-fog.frag",FogShaders.LEGACY);
+        write(directory,"modern-fog.frag",FogShaders.MODERN);
     }
     private static void write(Path directory,String name,String source) throws Exception {
         Files.write(directory.resolve(name),source.getBytes(StandardCharsets.UTF_8));
