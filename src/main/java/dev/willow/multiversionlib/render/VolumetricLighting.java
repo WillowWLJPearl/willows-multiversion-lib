@@ -86,6 +86,12 @@ public final class VolumetricLighting implements AutoCloseable {
         }
     }
 
+    /** Supply a separate set of shadow casters for each light. */
+    @FunctionalInterface
+    public interface OcclusionSource {
+        Iterable<Occluder> forLight(Light light);
+    }
+
     /** At most this many relevant occluders may be supplied per light. */
     public static final int MAX_OCCLUDERS = 16;
 
@@ -139,14 +145,21 @@ public final class VolumetricLighting implements AutoCloseable {
      */
     public boolean render(Frame frame, Iterable<Light> lights, Iterable<Occluder> occluders,
                           boolean surfaceLighting) {
+        List<Occluder> boxes = new ArrayList<>();
+        for (Occluder box : Objects.requireNonNull(occluders)) boxes.add(Objects.requireNonNull(box));
+        return renderWithOcclusion(frame,lights,light -> boxes,surfaceLighting);
+    }
+
+    /** Query shadow casters independently for each visible, active light. */
+    public boolean renderWithOcclusion(Frame frame, Iterable<Light> lights, OcclusionSource occlusion,
+                                       boolean surfaceLighting) {
         if (closed) throw new IllegalStateException("Volumetric lighting is closed");
+        Objects.requireNonNull(occlusion);
         Objects.requireNonNull(frame);
         Objects.requireNonNull(lights);
         // Also checks render-thread ownership and that no pass is active.
         if (!renderer.supportsSceneDepthCapture()) return false;
         if (surfaceLighting && !renderer.supportsSceneColorCapture()) return false;
-        List<Occluder> boxes = new ArrayList<>();
-        for (Occluder box : Objects.requireNonNull(occluders)) boxes.add(Objects.requireNonNull(box));
         List<float[]> draws = new ArrayList<>();
         for (Light light : lights) {
             Objects.requireNonNull(light);
@@ -166,7 +179,8 @@ public final class VolumetricLighting implements AutoCloseable {
             data[35]=0;
             data[36]=1f/frame.width; data[37]=1f/frame.height;
             int n=0;
-            for (Occluder box : boxes) {
+            for (Occluder box : Objects.requireNonNull(occlusion.forLight(light))) {
+                Objects.requireNonNull(box);
                 double bx=Math.max(box.minX,Math.min(light.x,box.maxX))-light.x;
                 double by=Math.max(box.minY,Math.min(light.y,box.maxY))-light.y;
                 double bz=Math.max(box.minZ,Math.min(light.z,box.maxZ))-light.z;
