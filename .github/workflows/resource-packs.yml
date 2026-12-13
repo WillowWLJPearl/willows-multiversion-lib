@@ -73,18 +73,7 @@ jobs:
           sudo apt-get install -y xvfb xauth libgl1-mesa-dri libglx-mesa0 libopenal1
           set -o pipefail
           timeout 12m xvfb-run -a ./gradlew -Pmc=${{ matrix.mc }} -Ploader=${{ matrix.loader }} runClient 2>&1 | tee "$RUNNER_TEMP/pack-client.log"
-          grep -E 'WML_PACK_CLIENT_SMOKE_PASS "$RUNNER_TEMP/pack-client.log"
-          ! grep -F WML_PACK_CLIENT_SMOKE_FAIL "$RUNNER_TEMP/pack-client.log"
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.smoke
-        with:
-          name: pack-smoke-${{ matrix.loader }}-${{ matrix.mc }}
-          path: |
-            ${{ runner.temp }}/pack-client.log
-            run/**/logs/latest.log
-            run/**/crash-reports/*.txt
-          if-no-files-found: warn
- "$RUNNER_TEMP/pack-client.log"
+          grep -F 'WML_PACK_CLIENT_SMOKE_PASS' "$RUNNER_TEMP/pack-client.log"
           ! grep -F WML_PACK_CLIENT_SMOKE_FAIL "$RUNNER_TEMP/pack-client.log"
       - uses: actions/upload-artifact@v4
         if: always() && matrix.smoke

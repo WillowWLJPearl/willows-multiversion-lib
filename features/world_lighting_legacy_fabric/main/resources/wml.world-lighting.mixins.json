@@ -1,0 +1,1 @@
+{"required":true,"package":"dev.willow.multiversionlib.render.mixin","compatibilityLevel":"JAVA_8","plugin":"dev.willow.multiversionlib.render.mixin.LegacyLightingPlugin","client":["LegacyLightingMixin"],"injectors":{"defaultRequire":1}}

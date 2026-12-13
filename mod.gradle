@@ -166,3 +166,176 @@ if (wmlOptions.features.contains('configurable_packs_forge111')) {
     sourceSets.main.java.srcDir(adapter)
     tasks.named('compileJava') { dependsOn adapter }
 }
+
+
+// Generate the fixed-function Forge world adapter with historical MCP names.
+if (wmlOptions.features.contains('world_lighting_legacy_forge')) {
+    def v17 = wmlOptions.compare(mc, '1.8') < 0
+    def v18 = wmlOptions.compare(mc, '1.9') < 0
+    def world = wmlOptions.compare(mc, '1.11') < 0 ? 'theWorld' : 'world'
+    def query = v17 ? "return mc.${world}.blockExists(x,y,z) && mc.${world}.getBlock(x,y,z).isOpaqueCube();" :
+        "BlockPos pos=new BlockPos(x,y,z); return mc.${world}.isBlockLoaded(pos) && mc.${world}.getBlockState(pos).${v18 ? 'getBlock().isOpaqueCube()' : 'isOpaqueCube()'};"
+    def tokens = [
+        EVENT_PACKAGE: v17 ? 'cpw.mods.fml.common.eventhandler' : 'net.minecraftforge.fml.common.eventhandler',
+        POSITION_IMPORT: v17 ? '' : 'import net.minecraft.util.' + (v18 ? '' : 'math.') + 'BlockPos;',
+        CAMERA: v17 ? 'mc.renderViewEntity' : 'mc.getRenderViewEntity()',
+        WORLD: world,
+        PARTIAL: v18 ? 'partialTicks(event)' : 'event.getPartialTicks()',
+        BLOCK_QUERY: query
+    ]
+    def lightingAdapter = tasks.register('generateLegacyWorldLightingAdapter', Sync) {
+        inputs.properties(tokens)
+        from('features/world_lighting_legacy_forge/shared/java') {
+            include '**/*.java'
+            filteringCharset = 'UTF-8'
+            filter { String line ->
+                tokens.each { key, value -> line = line.replace('@' + key + '@', value.toString()) }
+                line
+            }
+        }
+        into(layout.buildDirectory.dir('generated/wml-legacy-world-lighting'))
+    }
+    sourceSets.main.java.srcDir(lightingAdapter)
+    tasks.named('compileJava') { dependsOn lightingAdapter }
+}
+
+
+// GPU-independent world-occlusion tests run on every selected build target.
+def renderTestClasses = tasks.register('compileRenderTests', JavaCompile) {
+    source fileTree('tests/render') { include '**/*.java' }
+    classpath = sourceSets.main.output + sourceSets.main.compileClasspath
+    destinationDirectory.set(layout.buildDirectory.dir('classes/render-test'))
+    javaCompiler.set(javaToolchains.compilerFor(java.toolchain))
+    options.release = 8
+    options.encoding = 'UTF-8'
+    dependsOn tasks.named('classes')
+}
+def renderTest = tasks.register('renderTest', JavaExec) {
+    group = 'verification'
+    dependsOn renderTestClasses
+    classpath = files(renderTestClasses.flatMap { it.destinationDirectory }) +
+        sourceSets.main.output + sourceSets.main.compileClasspath
+    javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
+    mainClass.set('dev.willow.multiversionlib.render.BlockOcclusionTest')
+}
+tasks.named('check') { dependsOn renderTest }
+
+
+// Register the world-lighting mixin separately from the pack feature.
+if (wmlOptions.features.contains('world_lighting_joml') || wmlOptions.features.contains('world_lighting_mojang') || wmlOptions.features.contains('world_lighting_116') || wmlOptions.features.contains('world_lighting_renderpearl') || wmlOptions.features.contains('world_lighting_gpu_gl') || wmlOptions.features.contains('world_lighting_114_yarn') || wmlOptions.features.contains('world_lighting_114_mojang') || wmlOptions.features.contains('world_lighting_legacy_fabric')) {
+    def lightingConfig = 'wml.world-lighting.mixins.json'
+    if (loader == 'forge') {
+        def packConfig = 'wml.configurable-packs.mixins.json'
+        tasks.named('jar', Jar) {
+            def configs = (manifest.attributes['MixinConfigs'] ?: '').toString().split(',').findAll { it }
+            manifest.attributes('MixinConfigs': (configs + [lightingConfig]).unique().join(','))
+        }
+        minecraft.runs.configureEach { args "--mixin.config=${lightingConfig}" }
+    }
+    tasks.named('processResources') {
+        inputs.property('wmlLightingMixin', lightingConfig)
+        doLast {
+            def root = destinationDir
+            if (loader in ['fabric','quilt']) {
+                def meta = new File(root, loader == 'fabric' ? 'fabric.mod.json' : 'quilt.mod.json')
+                def data = new groovy.json.JsonSlurper().parse(meta)
+                def key = loader == 'fabric' ? 'mixins' : 'mixin'
+                data[key] = ((data[key] ?: []) + [lightingConfig]).unique()
+                meta.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data)) + '\n'
+            } else if (loader == 'neoforge') {
+                def meta = new File(root, wmlOptions.compare(mc, '1.20.5') < 0 ?
+                    'META-INF/mods.toml' : 'META-INF/neoforge.mods.toml')
+                meta.append('\n[[mixins]]\nconfig="' + lightingConfig + '"\n')
+            }
+        }
+    }
+}
+
+
+if(wmlOptions.features.contains('world_lighting_forge_113_114')){
+    def early=wmlOptions.compare(mc,'1.14')<0
+    def mcp=gradle.wmlTarget.mcp!=null
+    def camera=early ? 'net.minecraft.entity.Entity camera=mc.getRenderViewEntity(); if(mc.world==null||camera==null)return; double t=event.getPartialTicks(); double x=camera.lastTickPosX+(camera.posX-camera.lastTickPosX)*t,y=camera.lastTickPosY+(camera.posY-camera.lastTickPosY)*t,z=camera.lastTickPosZ+(camera.posZ-camera.lastTickPosZ)*t;' :
+        mcp ? 'if(mc.world==null)return; net.minecraft.client.renderer.ActiveRenderInfo camera=mc.gameRenderer.getActiveRenderInfo(); if(camera==null||!camera.isValid())return; net.minecraft.util.math.Vec3d pos=camera.getProjectedView(); double x=pos.x,y=pos.y,z=pos.z;' :
+        'if(mc.level==null)return; net.minecraft.client.renderer.ActiveRenderInfo camera=mc.gameRenderer.getMainCamera(); if(camera==null||!camera.isInitialized())return; net.minecraft.util.math.Vec3d pos=camera.getPosition(); double x=pos.x,y=pos.y,z=pos.z;'
+    def query=mcp ? (early ? 'mc.world.isBlockLoaded(p)&&mc.world.getBlockState(p).isOpaqueCube()' : 'mc.world.isBlockLoaded(p)&&mc.world.getBlockState(p).isSolid()') :
+        'mc.level.hasChunkAt(p)&&mc.level.getBlockState(p).isSolidRender(mc.level,p)'
+    def tokens=[CAMERA_CODE:camera,BLOCK_QUERY:query]
+    def adapter=tasks.register('generateFixedForgeWorldLighting',Sync){
+        inputs.properties(tokens)
+        from('features/world_lighting_forge_113_114/shared/java'){
+            include '**/*.java'
+            filteringCharset='UTF-8'
+            filter{String line->tokens.each{k,v->line=line.replace('@'+k+'@',v)};line}
+        }
+        into(layout.buildDirectory.dir('generated/wml-fixed-forge-world-lighting'))
+    }
+    sourceSets.main.java.srcDir(adapter)
+    tasks.named('compileJava'){dependsOn adapter}
+}
+
+
+// Legacy Yarn has historical intermediary namespaces. Package the small set of
+// world/camera member mappings from the actual selected mapping artifact.
+if(wmlOptions.features.contains('world_lighting_legacy_fabric')){
+    def selectedMappings=configurations.named('mappings')
+    def mappedMembers=tasks.register('generateLegacyWorldMembers'){
+        inputs.files(selectedMappings)
+        def output=layout.buildDirectory.file('generated/legacy-world-mappings/wml/legacy-world-members.tsv')
+        outputs.file(output)
+        doLast{
+            def lines=null
+            for(File artifact:selectedMappings.get().files){
+                if(!artifact.isFile())continue
+                if(artifact.name.endsWith('.tiny')){
+                    lines=artifact.readLines('UTF-8');break
+                }
+                try{
+                    new java.util.zip.ZipFile(artifact).withCloseable{zip->
+                        def entry=zip.getEntry('mappings/mappings.tiny')
+                        if(entry!=null)zip.getInputStream(entry).withReader('UTF-8'){r->lines=r.readLines()}
+                    }
+                }catch(java.util.zip.ZipException ignored){}
+                if(lines!=null)break
+            }
+            if(!lines)throw new GradleException('Legacy Yarn tiny mapping artifact not found')
+            def head=lines[0].split('\t',-1) as List
+            boolean v2=head[0]=='tiny'
+            def namespaces=head.drop(v2?3:1)
+            int inter=namespaces.indexOf('intermediary'),named=namespaces.indexOf('named')
+            if(inter<0||named<0)throw new GradleException('Legacy Yarn mapping namespaces missing: '+namespaces)
+            Map<String,String> interClasses=[:],namedClasses=[:]
+            List<Map> rows=[]
+            String owner=null
+            lines.drop(1).each{line->
+                def a=line.split('\t',-1)
+                if(!v2&&a[0]=='CLASS'&&a.length>1+Math.max(inter,named)){
+                    interClasses[a[1]]=a[1+inter];namedClasses[a[1]]=a[1+named]
+                }else if(v2&&a[0]=='c'&&a.length>1+Math.max(inter,named)){
+                    owner=a[1];interClasses[owner]=a[1+inter];namedClasses[owner]=a[1+named]
+                }else if(!v2&&a[0] in ['FIELD','METHOD']&&a.length>3+Math.max(inter,named)){
+                    rows.add([kind:a[0]=='FIELD'?'F':'M',owner:a[1],desc:a[2],id:a[3+inter],name:a[3+named]])
+                }else if(v2&&owner!=null&&a.length>3+Math.max(inter,named)&&a[0]==''&&a[1] in ['f','m']){
+                    rows.add([kind:a[1]=='f'?'F':'M',owner:owner,desc:a[2],id:a[3+inter],name:a[3+named]])
+                }
+            }
+            def keep={String n->n!=null&&(
+                n.startsWith('net/minecraft/client/')||n.startsWith('net/minecraft/entity/')||
+                n.startsWith('net/minecraft/world/')||n.startsWith('net/minecraft/block/')||
+                n.endsWith('/BlockPos')||n.endsWith('/BlockPosition'))}
+            def out=[]
+            namedClasses.each{k,n->if(keep(n))out.add(['C',interClasses[k],'','',n].join('\t'))}
+            rows.each{row->
+                if(!keep(namedClasses[row.owner])||!row.name||!row.id)return
+                String d=row.desc.replaceAll(/L([^;]+);/){all,cl->'L'+(interClasses[cl]?:cl)+';'}
+                out.add([row.kind,interClasses[row.owner],row.id,d,row.name].join('\t'))
+            }
+            if(out.isEmpty())throw new GradleException('No legacy world mapping members extracted')
+            File f=output.get().asFile;f.parentFile.mkdirs();f.text=out.join('\n')+'\n'
+        }
+    }
+    tasks.named('processResources'){
+        dependsOn mappedMembers
+        from(layout.buildDirectory.dir('generated/legacy-world-mappings'))
+    }
+}
