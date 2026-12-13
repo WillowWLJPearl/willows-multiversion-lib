@@ -4,7 +4,7 @@ WML includes an opt-in, Veil-inspired volumetric point and spot light renderer. 
 
 ## Use from a client world render callback
 
-Create one instance on the client render thread, retain it across frames and close it on the render thread when no longer needed. Recreate it after renderer/context destruction. Call after world rendering and before the hand and HUD, with the world framebuffer bound on OpenGL and no active render pass. This library does not automatically register a world render callback or extract Minecraft camera matrices.
+Create one instance on the client render thread, retain it across frames and close it on the render thread when no longer needed. Recreate it after renderer/context destruction. Call after world rendering and before the hand and HUD, with the world framebuffer bound on OpenGL and no active render pass. The low-level API does not register callbacks itself. The separate WorldLighting integration below does so on its currently implemented adapter ranges.
 
 ```java
 import dev.willow.multiversionlib.render.VolumetricLighting;
@@ -53,8 +53,7 @@ larger than a block: merge adjacent full blocks into boxes where possible.
 The renderer selects boxes intersecting each light's sphere and checks rays from the
 light to each scattering or surface sample against them. This produces hard shadows
 even for occluders outside the camera view. At most 16 relevant boxes per light are
-accepted; more throws an exception before drawing. Automatic world geometry discovery
-and general mesh shadow maps are not implemented. Do not put an emitting light inside
+accepted; more throws an exception before drawing. The low-level overload uses explicit boxes. The shared automatic collector below can discover loaded full cubes; general mesh shadow maps are not implemented. Do not put an emitting light inside
 its own opaque occluder.
 
 Surface normals are reconstructed from adjacent scene depth samples; the diffuse
@@ -63,12 +62,79 @@ is additive and cannot recover true material color from already lit scene pixels
 It does not replace vanilla block lighting. The extended overload returns false without
 drawing if required color/depth capture is unavailable.
 
+## Shared world integration
+
+On targets with a built-in world adapter, register a producer once. The renderer
+automatically calls it during the world pass; close the returned registration
+when the producer is no longer needed. No effect is enabled by default.
+
+```java
+AutoCloseable registration = WorldLighting.register(add -> {
+    add.accept(VolumetricLighting.Light.point(10.5,65.5,20.5,8,
+        1,0.2f,0.6f,2,0.15f));
+});
+WorldLighting.configure(true, true, 8, true);
+// surface lighting, automatic shadows, shadow scan radius, bloom
+```
+
+The world adapter provides loaded-block queries and camera matrices.
+BlockOcclusion merges neighbouring opaque full cubes and uses at most 16 boxes
+per light. Its radius budget is 1–16 blocks; default 8. This is a bounded approximation:
+partial blocks, entities, distant casters, and excess boxes can be missed.
+WorldLighting.shadowBudgetExceeded() reports whether the most recent frame
+dropped geometry. For custom meshes, use explicit occluders. Sources are evaluated
+each rendered frame; registering a light is not a permanent world/dimension binding.
+
+Built-in world callback coverage (implemented, not runtime-certified):
+
+| Target | Integration |
+|---|---|
+| Forge 1.7.10–1.12.2 | RenderWorldLastEvent, fixed-function OpenGL matrices, mapped block queries |
+| 1.17–1.19.2, published loaders | Mojang Matrix4f LevelRenderer mixin |
+| 1.19.3–1.21.4, published loaders | JOML LevelRenderer mixin, version-specific signatures and block query |
+| Other published targets | Shared rendering API available; consuming mod must provide the callback, camera data and loaded-block query |
+
+On a target without a built-in adapter call WorldLighting.renderWorld(frame,
+worldQuery) from a suitable client world pass. Pass null for worldQuery to disable
+automatic shadows. Never invoke this in addition to the built-in adapter for the
+same pass. Call WorldLighting.release() on the render thread before GPU context
+destruction. GPU resources are not tied to world identity; producers should
+stop submitting lights on world changes as appropriate.
+
+## Bloom and emissive rendering
+
+```java
+Bloom bloom = new Bloom(); // keep and reuse on client render thread
+bloom.render(width, height, 0.75f, 0.6f, 1f, flipY);
+bloom.renderEmissive(emissionTexture, width, height,
+    1f, 0.8f, 1.5f, flipY);
+```
+
+The first operation captures scene color, extracts bright pixels, downsamples
+to half resolution, blurs in two directions and adds the result to the scene.
+The second accepts a WML-owned, black-background emissive image. The consuming
+mod is responsible for drawing emissive geometry and masking occluded pixels.
+It does not automatically recognize emissive block textures or rewrite vanilla
+material rendering. Both paths use LDR RGBA8 buffers, not HDR. Reuse the Bloom
+instance and close it on the render thread. The texture Y convention must
+match the backend and its intermediate targets.
+
+## Compatibility verification
+
+The Build Minecraft mods workflow includes GLSL validation and common logic tests.
+Use the workflow's full_matrix input to compile all 191 configured combinations
+(70 Minecraft releases across Forge, Fabric, NeoForge and Quilt at the time of writing).
+This can consume substantial CI quota; filter by loader if needed. A successful
+compile does not prove a world callback runs or that the GPU renders correctly.
+Run actual clients with visible light sources, shadow casters, bloom, resize
+and dimension changes on the supported renderer families.
+
 ## Current limitations and integration checklist
 
-- Callbacks/camera adapters must still be provided by the consuming client mod on each target. There are no loader-specific imports in this API; that is source portability, not verified runtime compatibility.
+- Built-in callbacks exist only in the ranges above; other targets need a consuming client adapter. The shared API has no loader-specific imports; that is source portability, not verified runtime compatibility.
 - If the backend cannot copy scene depth (e.g. unsupported framebuffer format/usage or multisampled legacy depth), render returns false without drawing. On 26.2, verify the actual projection/depth conventions of the source framebuffer.
-- Scene depth prevents effects behind opaque geometry in the camera view. Explicit boxes cast hard shadows from light to sample; arbitrary world geometry is not automatically included. Transparent blocks, water and particles follow whichever depth was captured.
-- This is additive in-scattering, not a complete atmospheric renderer: no scene extinction, true material G-buffer, general mesh shadow maps, bloom, area/directional lights, temporal accumulation or HDR light buffers yet. Additive blending also accumulates target alpha with the existing WML blend mode.
+- Scene depth prevents effects behind opaque geometry in the camera view. Explicit boxes cast hard shadows from light to sample; the automatic collector approximates loaded opaque full cubes only. Transparent blocks, water and particles follow whichever depth was captured.
+- This is additive in-scattering, not a complete atmospheric renderer: no scene extinction, true material G-buffer, general mesh shadow maps, HDR bloom, area/directional lights, temporal accumulation or HDR light buffers yet. Additive blending also accumulates target alpha with the existing WML blend mode.
 - One full-screen triangle per enabled effect per in-range light. Empty frames do not capture depth or draw. Start with a few lights and low/medium quality; reduced-resolution rendering, tile culling and light batching are future performance work.
 - Test on each target: point light in an empty scene, behind a wall, near camera/inside sphere, spotlight rotated, a supplied column between light and sample (including off-camera), a surface-only light with zero density, resize, dimension changes, empty list, and hand/HUD ordering. Check Vulkan and OpenGL separately where available.
 
