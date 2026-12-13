@@ -222,7 +222,7 @@ tasks.named('check') { dependsOn renderTest }
 
 
 // Register the world-lighting mixin separately from the pack feature.
-if (wmlOptions.features.contains('world_lighting_joml') || wmlOptions.features.contains('world_lighting_mojang') || wmlOptions.features.contains('world_lighting_116') || wmlOptions.features.contains('world_lighting_renderpearl') || wmlOptions.features.contains('world_lighting_gpu_gl') || wmlOptions.features.contains('world_lighting_114_yarn') || wmlOptions.features.contains('world_lighting_114_mojang')) {
+if (wmlOptions.features.contains('world_lighting_joml') || wmlOptions.features.contains('world_lighting_mojang') || wmlOptions.features.contains('world_lighting_116') || wmlOptions.features.contains('world_lighting_renderpearl') || wmlOptions.features.contains('world_lighting_gpu_gl') || wmlOptions.features.contains('world_lighting_114_yarn') || wmlOptions.features.contains('world_lighting_114_mojang') || wmlOptions.features.contains('world_lighting_legacy_fabric')) {
     def lightingConfig = 'wml.world-lighting.mixins.json'
     if (loader == 'forge') {
         def packConfig = 'wml.configurable-packs.mixins.json'
@@ -272,4 +272,70 @@ if(wmlOptions.features.contains('world_lighting_forge_113_114')){
     }
     sourceSets.main.java.srcDir(adapter)
     tasks.named('compileJava'){dependsOn adapter}
+}
+
+
+// Legacy Yarn has historical intermediary namespaces. Package the small set of
+// world/camera member mappings from the actual selected mapping artifact.
+if(wmlOptions.features.contains('world_lighting_legacy_fabric')){
+    def selectedMappings=configurations.named('mappings')
+    def mappedMembers=tasks.register('generateLegacyWorldMembers'){
+        inputs.files(selectedMappings)
+        def output=layout.buildDirectory.file('generated/legacy-world-mappings/wml/legacy-world-members.tsv')
+        outputs.file(output)
+        doLast{
+            def lines=null
+            for(File artifact:selectedMappings.get().files){
+                if(!artifact.isFile())continue
+                if(artifact.name.endsWith('.tiny')){
+                    lines=artifact.readLines('UTF-8');break
+                }
+                try{
+                    new java.util.zip.ZipFile(artifact).withCloseable{zip->
+                        def entry=zip.getEntry('mappings/mappings.tiny')
+                        if(entry!=null)zip.getInputStream(entry).withReader('UTF-8'){r->lines=r.readLines()}
+                    }
+                }catch(java.util.zip.ZipException ignored){}
+                if(lines!=null)break
+            }
+            if(!lines)throw new GradleException('Legacy Yarn tiny mapping artifact not found')
+            def head=lines[0].split('\t',-1) as List
+            boolean v2=head[0]=='tiny'
+            def namespaces=head.drop(v2?3:1)
+            int inter=namespaces.indexOf('intermediary'),named=namespaces.indexOf('named')
+            if(inter<0||named<0)throw new GradleException('Legacy Yarn mapping namespaces missing: '+namespaces)
+            Map<String,String> interClasses=[:],namedClasses=[:]
+            List<Map> rows=[]
+            String owner=null
+            lines.drop(1).each{line->
+                def a=line.split('\t',-1)
+                if(!v2&&a[0]=='CLASS'&&a.length>1+Math.max(inter,named)){
+                    interClasses[a[1]]=a[1+inter];namedClasses[a[1]]=a[1+named]
+                }else if(v2&&a[0]=='c'&&a.length>1+Math.max(inter,named)){
+                    owner=a[1];interClasses[owner]=a[1+inter];namedClasses[owner]=a[1+named]
+                }else if(!v2&&a[0] in ['FIELD','METHOD']&&a.length>3+Math.max(inter,named)){
+                    rows.add([kind:a[0]=='FIELD'?'F':'M',owner:a[1],desc:a[2],id:a[3+inter],name:a[3+named]])
+                }else if(v2&&owner!=null&&a.length>3+Math.max(inter,named)&&a[0]==''&&a[1] in ['f','m']){
+                    rows.add([kind:a[1]=='f'?'F':'M',owner:owner,desc:a[2],id:a[3+inter],name:a[3+named]])
+                }
+            }
+            def keep={String n->n!=null&&(
+                n.startsWith('net/minecraft/client/')||n.startsWith('net/minecraft/entity/')||
+                n.startsWith('net/minecraft/world/')||n.startsWith('net/minecraft/block/')||
+                n.endsWith('/BlockPos')||n.endsWith('/BlockPosition'))}
+            def out=[]
+            namedClasses.each{k,n->if(keep(n))out.add(['C',interClasses[k],'','',n].join('\t'))}
+            rows.each{row->
+                if(!keep(namedClasses[row.owner])||!row.name||!row.id)return
+                String d=row.desc.replaceAll(/L([^;]+);/){all,cl->'L'+(interClasses[cl]?:cl)+';'}
+                out.add([row.kind,interClasses[row.owner],row.id,d,row.name].join('\t'))
+            }
+            if(out.isEmpty())throw new GradleException('No legacy world mapping members extracted')
+            File f=output.get().asFile;f.parentFile.mkdirs();f.text=out.join('\n')+'\n'
+        }
+    }
+    tasks.named('processResources'){
+        dependsOn mappedMembers
+        from(layout.buildDirectory.dir('generated/legacy-world-mappings'))
+    }
 }
